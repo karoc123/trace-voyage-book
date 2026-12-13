@@ -160,7 +160,8 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
       {/* Vorderseite: Titelbild, Band (verwischte Fortsetzung), Bildstreifen */}
       <CoverImage book={book} ctx={ctx} media={plan.front.media} frame={plan.front.frame} crop={plan.front.crop} />
       <BlurBand book={book} plan={plan} ctx={ctx} rect={plan.front.band} />
-      {/* Beschnitt/Einschlag neben dem Bildstreifen: Band läuft als Hintergrund hoch */}
+      {/* Weißer Grund des Bildstreifens (Fugen und Ränder) bis zur Beschnittkante; im Einschlag daneben das Band */}
+      {plan.front.stripBand && <div className="tvb-cover-fill paper" style={rectStyle(plan.front.stripBand)} />}
       {plan.front.stripWrap && <BlurBand book={book} plan={plan} ctx={ctx} rect={plan.front.stripWrap} />}
       {plan.thumbs.map((key, i) => (
         <CoverImage
@@ -253,7 +254,8 @@ function CoverGuides({ plan }: { plan: CoverPlan }) {
       <div className="gzone" style={rectStyle(g.barcode)}>
         <span className="gtag in">Barcode</span>
       </div>
-      {/* Beschriftungen ohne Überlappung: oben je Deckel mittig, unten Einschlag links und Rücken mittig */}
+      {/* Beschriftungen ohne Überlappung: oben je Deckel mittig, unten Einschlag links/rechts und Rücken mittig.
+          Sichtbar bleibt nur, was innerhalb der gestrichelten Beschnitt-/Falzlinien liegt. */}
       <span className="gtag c" style={{ left: mm(g.back.x + g.panel.w / 2), top: mm(b + 1) }}>
         Rückseite {f1(g.panel.w)} mm
       </span>
@@ -261,6 +263,9 @@ function CoverGuides({ plan }: { plan: CoverPlan }) {
         Vorderseite {f1(g.panel.w)} mm
       </span>
       <span className="gtag b" style={{ left: mm(1), top: mm(g.sheet.h - b / 2) }}>
+        Einschlag {f1(b)} mm
+      </span>
+      <span className="gtag r b" style={{ right: mm(1), top: mm(g.sheet.h - b / 2) }}>
         Einschlag {f1(b)} mm
       </span>
       <span className="gtag c b" style={{ left: mm(g.spine.x + g.spine.w / 2), top: mm(g.sheet.h - b / 2) }}>
@@ -279,6 +284,7 @@ export const COVER_CSS = `
 }
 .tvb-cover-fill { position: absolute; }
 .tvb-cover-fill.deep { background: ${c.deep}; }
+.tvb-cover-fill.paper { background: ${c.paper}; }
 .tvb-cover-fill.map { background: ${c['map-land']}; }
 .tvb-cover-noimg { background: ${c['deep-soft']}; }
 .tvb-cover-map { position: absolute; display: block; object-fit: cover; }

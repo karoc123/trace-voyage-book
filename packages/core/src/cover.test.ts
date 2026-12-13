@@ -3,6 +3,9 @@ import { buildAutoBook } from './autoBook.ts';
 import { BookSchema, migrateBook, type Book } from './book.ts';
 import {
   COVER_ESTIMATE,
+  COVER_STRIP_GAP_MM,
+  COVER_STRIP_MARGIN_MM,
+  COVER_THUMBS,
   coverDimsIssues,
   coverGeometry,
   effectiveCoverDims,
@@ -135,24 +138,54 @@ describe('Cover-Vorschlag', () => {
     expect(plan.back.text).toBe('Zehn Tage über die Pässe. Mit Zelt, Fähre und viel Regen. Am Ende das Meer.');
   });
 
-  it('setzt den Bildstreifen aus gleich großen Quadraten bis zur Beschnittkante, den Einschlag füllt das Band', () => {
-    const plan = resolveCover(book(), trip);
-    const g = plan.geometry;
-    const strip = plan.front.strip;
-    expect(strip.length).toBeGreaterThan(1);
-    for (const f of strip) {
-      expect(f.w).toBeCloseTo(f.h, 6);
-      expect(f.w).toBeCloseTo(strip[0]!.w, 6);
-      expect(f.y).toBeCloseTo(strip[0]!.y, 6);
+  it('setzt den Bildstreifen nur auf die sichtbare Vorderseite: gleiche Ränder, gleiche Fugen, quadratisch', () => {
+    for (const [fmt, dims] of [
+      ['epubli-quadrat-205', { totalWmm: 455, totalHmm: 241, spineMm: 9, bleedMm: 18 }],
+      ['epubli-bildband-300x294', { totalWmm: 648, totalHmm: 330, spineMm: 12, bleedMm: 18 }],
+    ] as const) {
+      const b = buildAutoBook({ id: 'coverbuch3', trip, formatId: fmt }).book;
+      const plan = resolveCover({ ...b, cover: { ...b.cover, dims } }, trip);
+      const g = plan.geometry;
+      const strip = plan.front.strip;
+      expect(strip).toHaveLength(COVER_THUMBS);
+      const k = g.panel.w / 205;
+      // Ränder links (Falz zum Rücken) und rechts (Beschnittkante) gleich breit
+      const left = strip[0]!.x - g.front.x;
+      const right = g.front.x + g.panel.w - (strip.at(-1)!.x + strip.at(-1)!.w);
+      expect(left).toBeCloseTo(COVER_STRIP_MARGIN_MM * k, 6);
+      expect(right).toBeCloseTo(left, 6);
+      // Fugen gleich, Rand mindestens so breit wie die Fuge
+      for (let i = 1; i < strip.length; i++) {
+        expect(strip[i]!.x - (strip[i - 1]!.x + strip[i - 1]!.w)).toBeCloseTo(COVER_STRIP_GAP_MM * k, 6);
+      }
+      expect(left).toBeGreaterThanOrEqual(COVER_STRIP_GAP_MM * k);
+      for (const f of strip) {
+        // gleich groß, (fast) quadratisch, auf einer Linie
+        expect(f.w).toBeCloseTo(strip[0]!.w, 6);
+        expect(f.y).toBeCloseTo(strip[0]!.y, 6);
+        expect(Math.abs(f.w / f.h - 1)).toBeLessThan(0.03);
+        // nichts im Rücken oder Einschlag
+        expect(f.x).toBeGreaterThanOrEqual(g.folds[2]);
+        expect(f.x + f.w).toBeLessThanOrEqual(g.folds[3]);
+        expect(f.y).toBeGreaterThanOrEqual(g.front.y);
+        expect(f.y + f.h).toBeLessThanOrEqual(g.front.y + g.panel.h);
+        expect(intersects(f, g.spine)).toBe(false);
+      }
+      // weißer Grund genau auf der sichtbaren Vorderseite, darüber/darunter je eine Fuge, Band schließt an
+      const ground = plan.front.stripBand!;
+      expect(ground.x).toBeCloseTo(g.folds[2], 6);
+      expect(ground.x + ground.w).toBeCloseTo(g.folds[3], 6);
+      expect(ground.y).toBeCloseTo(g.bandTop, 6);
+      expect(strip[0]!.y - ground.y).toBeCloseTo(COVER_STRIP_GAP_MM * k, 6);
+      expect(ground.y + ground.h).toBeCloseTo(plan.front.band.y, 6);
+      expect(ground.y + ground.h - (strip[0]!.y + strip[0]!.h)).toBeCloseTo(COVER_STRIP_GAP_MM * k, 6);
+      // im Einschlag daneben läuft das Band hoch
+      const wrap = plan.front.stripWrap!;
+      expect(wrap.x).toBeCloseTo(g.folds[3], 6);
+      expect(wrap.x + wrap.w).toBeCloseTo(g.sheet.w, 6);
+      expect(wrap.y).toBeCloseTo(ground.y, 6);
+      expect(wrap.h).toBeCloseTo(ground.h, 6);
     }
-    expect(strip[0]!.x).toBeCloseTo(g.front.x, 6);
-    const last = strip.at(-1)!;
-    expect(last.x + last.w).toBeCloseTo(g.front.x + g.panel.w, 6);
-    const wrap = plan.front.stripWrap!;
-    expect(wrap.x).toBeCloseTo(g.front.x + g.panel.w, 6);
-    expect(wrap.x + wrap.w).toBeCloseTo(g.sheet.w, 6);
-    expect(wrap.y).toBeCloseTo(g.bandTop, 6);
-    expect(wrap.y + wrap.h).toBeCloseTo(plan.front.band.y, 6);
   });
 
   it('zeigt den Rückentext erst ab der Mindestbreite', () => {

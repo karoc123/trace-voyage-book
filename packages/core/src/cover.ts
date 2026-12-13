@@ -42,8 +42,13 @@ export const COVER_SAFE_MM = 12;
 export const COVER_IMAGE_SHARE = 0.62;
 /** Anzahl Bilder im geschlossenen Bildstreifen der Vorderseite. */
 export const COVER_THUMBS = 10;
-/** Weiße Fuge zwischen und um die Bilder des Streifens (mm, bei 205 mm Deckelbreite). */
-export const COVER_STRIP_GAP_MM = 0.8;
+/** Weiße Fuge zwischen den Bildern des Streifens und darüber/darunter (mm, bei 205 mm Deckelbreite). */
+export const COVER_STRIP_GAP_MM = 1;
+/**
+ * Weißer Rand links (am Falz zum Rücken) und rechts (an der Beschnittkante) des Bildstreifens, gleich
+ * breit (mm, bei 205 mm Deckelbreite). Die Bilder bleiben so auf der sichtbaren Deckelfläche.
+ */
+export const COVER_STRIP_MARGIN_MM = 3;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const roundHalf = (n: number) => Math.round(n * 2) / 2;
@@ -166,9 +171,14 @@ export type CoverPlan = {
     band: RectMm;
     /** Bereich für Titel, Untertitel und Reisende (im Band, zentriert). */
     titleBox: RectMm;
-    /** Rahmen der Bilder im Bildstreifen (gleich viele wie `thumbs`): quadratisch, gleich groß, bis zur Beschnittkante. */
+    /**
+     * Rahmen der Bilder im Bildstreifen (gleich viele wie `thumbs`): quadratisch, gleich groß, nur auf
+     * der sichtbaren Vorderseite, links und rechts gleicher Rand, dazwischen gleiche Fugen.
+     */
     strip: RectMm[];
-    /** Beschnitt/Einschlag rechts neben dem Bildstreifen: Fortsetzung des Bands als Hintergrund. */
+    /** Weißer Grund des Bildstreifens (Ränder und Fugen): genau die sichtbare Vorderseite, Falz bis Beschnittkante. */
+    stripBand?: RectMm;
+    /** Einschlag rechts neben dem Bildstreifen: Fortsetzung des Bands als Hintergrund, kein Bild. */
     stripWrap?: RectMm;
   };
   title: string;
@@ -417,20 +427,24 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       : undefined;
   const thumbs = c.thumbStrip ? suggestThumbs(book, trip, [frontKey, backMedia]) : [];
 
-  // Vorderseite: Bild oben, geschlossener Bildstreifen, Band mit Titel bis unten (Maße für 205 mm Breite)
+  // Vorderseite: Bild oben, Bildstreifen auf weißem Grund, Band mit Titel bis unten (Maße für 205 mm Breite)
   const k = g.panel.w / 205;
   const gap = COVER_STRIP_GAP_MM * k;
+  const margin = COVER_STRIP_MARGIN_MM * k;
   const strip: RectMm[] = [];
   let bandY = g.bandTop;
+  let stripBand: RectMm | undefined;
   let stripWrap: RectMm | undefined;
   if (thumbs.length > 0) {
-    // Alle Bilder quadratisch und gleich groß, bündig mit der Beschnittkante der Vorderseite.
-    // Rechts davon (Beschnitt bzw. Einschlag) läuft das Band als Hintergrund hoch, kein Bild.
+    // Wie im Vorbild: gleich große Quadrate nur auf der sichtbaren Vorderseite (Falz bis Beschnittkante),
+    // links und rechts derselbe weiße Rand, dazwischen gleiche Fugen. Der weiße Grund endet an der
+    // Beschnittkante; im Einschlag daneben läuft das Band als Hintergrund hoch.
     const n = thumbs.length;
-    const tw = (g.panel.w - gap * (n - 1)) / n;
+    const tw = (g.panel.w - 2 * margin - gap * (n - 1)) / n;
     const y = g.bandTop + gap;
-    thumbs.forEach((_, i) => strip.push({ x: g.front.x + i * (tw + gap), y, w: tw, h: tw }));
+    thumbs.forEach((_, i) => strip.push({ x: g.front.x + margin + i * (tw + gap), y, w: tw, h: tw }));
     bandY = y + tw + gap;
+    stripBand = { x: g.front.x, y: g.bandTop, w: g.panel.w, h: bandY - g.bandTop };
     const trim = g.front.x + g.panel.w;
     if (g.sheet.w > trim) stripWrap = { x: trim, y: g.bandTop, w: g.sheet.w - trim, h: bandY - g.bandTop };
   }
@@ -466,6 +480,7 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       band,
       titleBox,
       strip,
+      ...(stripBand ? { stripBand } : {}),
       ...(stripWrap ? { stripWrap } : {}),
     },
     title: book.title,

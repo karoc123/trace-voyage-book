@@ -918,8 +918,11 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   Haarstrich rechts/unten kam aus Chromium (Seitenfläche auf ganze CSS-px gerastet, Clip aufs
   exakte mm-Maß); der Merger skaliert jetzt auf die tatsächlich bemalte Fläche. Prüfung:
   `pnpm --filter @tvb/server check-edges <pdf>` (braucht `pdftoppm`).
-- **Cover:** Akzentlinie über Rückseite und Rücken entfernt; Bildstreifen aus gleich großen
-  Quadraten bis zur Beschnittkante, im Einschlag daneben läuft das Band als Hintergrund.
+- **Cover:** Akzentlinie über Rückseite und Rücken entfernt. Bildstreifen wie in der Vorlage nur
+  auf der sichtbaren Vorderseite (Falz bis Beschnittkante): zehn gleich große Quadrate auf weißem
+  Grund, links und rechts je 3 mm Rand, dazwischen 1 mm Fuge (bei 205 mm Deckelbreite, Bildband
+  skaliert mit); der weiße Grund endet an der Beschnittkante, im Einschlag läuft das Band hoch. Im Editor zeigen die gestrichelten
+  Beschnitt- und Falzlinien samt Beschriftung „Einschlag“ links und rechts, was sichtbar bleibt.
 - **Mockups entfernt:** `design/mockups/` (Phase 2b, samt `pnpm mockups:*` und Paket
   `@tvb/mockups`) ist aus dem Repo genommen; die Seitenkomponenten sind längst die Referenz.
   Der Stand bleibt in der Git-Historie (bis Commit `f1ad3aa`).
