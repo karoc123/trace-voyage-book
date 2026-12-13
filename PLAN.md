@@ -782,3 +782,33 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   sich eine Seite teilen); niedrig aufgelöste Einzelbilder stehen eingerückt und klein auf eigener
   Seite; das Schlussbild kann ein Bild aus dem Innenteil wiederholen; Bildauswahl (Dubletten,
   Serien), Gesichtserkennung statt Fokuspunkt, Panorama-Doppelseiten, Kapitel je Land.
+
+### Notizen aus Phase 4
+
+- **Neusatz im Browser:** `GET /api/books/:id/layout-context` liefert Assets und Textmaße;
+  `layoutOptionsFromContext` baut daraus die Optionen für `relayoutEntry`/`pageAlternatives` im
+  Client. Kein Server-Rundweg je Änderung, Undo bleibt rein lokal.
+- **Speichern:** ganzes `book.json` per `PUT` mit `If-Match` (ETag), Autosave 800 ms nach der
+  letzten Änderung, beim Verlassen und beim Wechsel in den Hintergrund sofort. Konflikt (409) zeigt
+  ein Banner mit „Neu laden“ / „Meine behalten“. Schreibzugriffe je Buch über einen Mutex.
+- **Undo:** immer-Patches je Befehl; Gesten (Ausschnitt ziehen/zoomen) werden zu einem Schritt
+  zusammengefasst (`group` + `endGesture`). Toast mit „Rückgängig“ nach jedem Befehl.
+- **Seitenfolge:** `settlePages` und `pageOps` (`insertPage`, `removePage`, `movePage`) in
+  `@tvb/core`; Titel- und Schlussseite bleiben fest. Füllseiten vor dem Schluss gleichen die
+  Seitenzahl wieder auf `minPages`/Vielfaches von 4 aus; `isFillerPage` ignoriert manuell
+  eingefügte Seiten. Verschieben kann eine Karten-Doppelseite trennen – das meldet erst der
+  Preflight (Phase 7).
+- **Abweichung vom Mockup:** Das Bottom Sheet steht im Fluss unter der Bühne statt als Overlay;
+  so füllt die Seite immer den verbleibenden Platz und nichts wird verdeckt. Die Alternativen
+  heißen nach ihren Rahmen („Groß links · 3“, „Raster · 4“), weil das Auto-Layout keine
+  Vorlagennamen kennt. Der Speicherstatus steht als Haken in der Kopfzeile.
+- **Leistung:** Die Übersicht rendert `<BookPage>` nur für Doppelseiten nahe am Viewport
+  (IntersectionObserver, 900 px Vorlauf) und hält feste Kartengrößen; Seiten sind per `memo` an
+  ihre Objektidentität gebunden. Bilder kommen als Derivate in der zur Anzeige passenden Breite
+  (dpr-abhängig, gerastet). 160 Seiten: Übersicht in ≈ 0,3 s bedienbar, 13 von 81 Doppelseiten
+  gerendert (E2E).
+- **Routing:** eigener kleiner History-Router (`apps/web/src/router.tsx`) statt einer neuen
+  Abhängigkeit: `/`, `/new?trip=`, `/trips/:id`, `/books/:id[/pages/:pageId|/export|/cover|/backups]`.
+- **Offen:** Cover-Ansicht (Phase 6), Preflight-Liste (Phase 7), Karten im Editor (Phase 5);
+  Textüberlauf zeigt der Export nur als Seitenliste; Bilder lassen sich nicht per Ziehen tauschen
+  (Tippen: erst Bild, dann Platz).

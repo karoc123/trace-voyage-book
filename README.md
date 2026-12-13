@@ -4,12 +4,15 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 3 (Auto-Layout).** Der Server liest das Data-Repo, liefert Bildderivate und
-speichert Buchprojekte. `POST /api/books` erzeugt einen vollständigen Buchvorschlag (Titel,
-Reisende, Reise in Zahlen, Karte, Tagesseiten mit Bildmosaiken, Schluss); Export als PDF über die
-Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt mit pdf-lib und automatisch
-geprüft. Die Design-Mockups aus Phase 2b liegen unter [`design/mockups/`](design/mockups/README.md).
-Der Editor folgt in Phase 4.
+**Stand: Phase 4 (Editor).** Der Server liest das Data-Repo, liefert Bildderivate und speichert
+Buchprojekte. `POST /api/books` erzeugt einen vollständigen Buchvorschlag (Titel, Reisende, Reise
+in Zahlen, Karte, Tagesseiten mit Bildmosaiken, Schluss). Der Editor unter `/` ist für das Handy
+gebaut (390 × 844, Touch): Buch anlegen, Übersicht mit Durchsicht, Seiteneditor mit Layout-
+Alternativen, Bildtausch und Ausschnitt, Undo/Redo, Autosave und Export bis zum PDF-Download.
+Export als PDF über die Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt mit
+pdf-lib und automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
+[`design/mockups/`](design/mockups/README.md). Cover (Phase 6) und Preflight (Phase 7) sind im
+Editor als Platzhalter sichtbar.
 
 ## Aufbau
 
@@ -84,6 +87,7 @@ aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives
 | `POST /api/books/:id/pages/:pageId/alternatives/:rank` | Alternative übernehmen (Seite wird `manual`)                        |
 | `GET /api/books/:id/assets/:file`                      | Buch-Assets (Karten-SVG, Profilbilder)                              |
 | `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                |
+| `GET /api/books/:id/layout-context`                    | Layout-Optionen (Assets, Textmaße) für Neusatz im Browser           |
 | `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                     |
 | `POST /api/books/:id/backups/:file/restore`            | Sicherung wiederherstellen                                          |
 | `GET /api/emoji/:hex.png?bg=`                          | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                     |
@@ -97,6 +101,24 @@ abgelegt und mit ETag ausgeliefert. `IMAGE_CONCURRENCY` (Standard 2) begrenzt gl
 Bildjobs. `?print=1` liefert für den Druck JPEG-Originale unverändert und andere Formate als JPEG
 in voller Breite. Einzelheiten und Entscheidungen: PLAN.md, Abschnitt 12, „Notizen aus Phase 1“
 und „Notizen aus Phase 2“.
+
+`GET /api/books/:id` liefert ein `ETag`; `PUT` mit `If-Match` antwortet bei einer fremden
+Zwischenänderung mit `409 { code: 'conflict', etag }`, mit `Prefer: return=minimal` sonst mit 204.
+Schreibzugriffe je Buch laufen nacheinander.
+
+### Editor (Phase 4)
+
+`apps/web/src/editor/`: Zustand in einem zustand-Store mit immer-Patches als Undo-Verlauf
+(`store.ts`, `history.ts`), alle Änderungen als Befehle (`commands.ts`), Autosave mit
+Konfliktschutz (`autosave.ts`), Ansichten `StartView`, `Overview`, `PageEditor`, `ExportView`,
+`BackupsView`. Seiten werden mit derselben `<BookPage>` wie im Druck gezeigt und per
+`transform: scale()` verkleinert (`PageView.tsx`). Einträge werden nach Änderungen im Browser neu
+gesetzt (`relayoutEntry`, etwa 1 ms je Eintrag).
+
+E2E am Handy-Viewport: `pnpm test` führt `apps/server/src/e2e/editor.e2e.test.ts` mit aus
+(braucht `pnpm build` und Chromium, sonst übersprungen). Mit
+`TVB_SCREENSHOTS=<ordner> pnpm exec vitest run apps/server/src/e2e` entstehen Screenshots der
+Ansichten.
 
 ### Auto-Layout und Editor-Schnittstelle (Phase 3)
 
