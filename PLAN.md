@@ -505,6 +505,16 @@ Bildindex am Buchende, weitere Themes.
 | Figtree, Noto Color Emoji | Schriften | OFL 1.1 |
 | Natural Earth | Länderumrisse | gemeinfrei |
 | OSM-Vektorkacheln (z. B. OpenFreeMap) | Kartendaten | ODbL, Namensnennung nötig |
+| @fastify/static | SPA ausliefern | MIT |
+| typescript (6.0, wegen typescript-eslint) | Typcheck | Apache-2.0 |
+| eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, eslint-config-prettier, globals | Lint (dev) | MIT |
+| prettier | Formatierung (dev) | MIT |
+| vitest | Tests (dev) | MIT |
+| @vitejs/plugin-react | React in Vite (dev) | MIT |
+| esbuild | Server-Bundle (dev) | MIT |
+| tsx | TS-Ausführung für Dev-Server und Fixture-Generator (dev) | MIT |
+| @types/node, @types/react, @types/react-dom | Typdefinitionen (dev) | MIT |
+| Playwright-Docker-Image `mcr.microsoft.com/playwright` | Basis-Image (amd64/arm64) | Apache-2.0 (Ubuntu-Basis, enthaltene Pakete mit eigenen Lizenzen) |
 
 Alles von npm bzw. den offiziellen Projektseiten. Abweichungen in der Commit-Nachricht begründen.
 
@@ -579,3 +589,14 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 4. Kachelquelle und Lizenz für Karten festlegen (Vektorkacheln, Schummerung, optional Satellit) und Nutzungsbedingungen für Druck prüfen.
 5. epubli-Angaben aus Abschnitt 2.1 „nicht bestätigt“ im Hilfecenter nachlesen und Presets anpassen.
 6. Speicherbedarf und Dauer des Exports auf dem Pi 5 messen, Blockgröße festlegen.
+
+### Notizen aus Phase 0
+
+- Der synthetische Trip wird nicht eingecheckt, sondern mit `pnpm fixtures` reproduzierbar nach
+  `fixtures/data/` erzeugt (gitignored). Zusätzlich zu den 12 Einträgen gibt es einen Entwurf
+  (`draft = true`) für den Überspringen-Test in Phase 1.
+- TypeScript bleibt auf 6.0.x, weil typescript-eslint TypeScript 7 noch nicht unterstützt.
+- Das Playwright-Image (v1.66.0) bringt Node 26 mit; die npm-Version von `playwright` muss in Phase 2
+  zur Image-Version passen (`ARG PLAYWRIGHT_VERSION` im `Dockerfile`).
+- Der arm64-Build wurde lokal nicht geprüft (kein QEMU auf dem Entwicklungsrechner); die CI baut das
+  Image für amd64 und arm64.

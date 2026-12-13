@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.cache/
+*.log
+.env
+.env.*
+!.env.example
+
+# Erzeugt per `pnpm fixtures`
+fixtures/data/
+
+# Buchprojekte (Volume) – nur der Ordner selbst ist im Repo
+books/*
+!books/.gitkeep

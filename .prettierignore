@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+**/dist/
+fixtures/data/
+books/
+.cache/
+coverage/
+PLAN.md
+CLAUDE.md

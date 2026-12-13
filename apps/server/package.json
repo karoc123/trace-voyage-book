@@ -1,0 +1,22 @@
+{
+  "name": "@tvb/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fastify-Server: liefert die SPA aus, liest das Data-Repo, verwaltet Bücher und Exporte.",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "node build.mjs",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.9"
+  },
+  "devDependencies": {
+    "@tvb/core": "workspace:*",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16"
+  }
+}

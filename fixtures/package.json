@@ -1,0 +1,19 @@
+{
+  "name": "@tvb/fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Generator für synthetische Data-Repos (erfundene Reise, erzeugte Testbilder).",
+  "exports": {
+    ".": "./src/generate.ts"
+  },
+  "scripts": {
+    "generate": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "smol-toml": "^1.9.1",
+    "tsx": "^4.23.16"
+  }
+}

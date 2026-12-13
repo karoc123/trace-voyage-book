@@ -1,0 +1,13 @@
+{
+  "name": "@tvb/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Typen, Format-Presets, Layout-Logik. Reines TypeScript, kein DOM.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

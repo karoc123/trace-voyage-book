@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - apps/*
+  - fixtures
+
+# Pakete, deren Install-Skripte laufen dürfen (pnpm 10 blockiert sie sonst).
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
