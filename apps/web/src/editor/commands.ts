@@ -113,9 +113,9 @@ export function setTextOverride(ctx: EditorContext, entryId: string, md: string 
   });
 }
 
-export function chooseAlternative(pageId: string, alt: PageAlternative): Command {
+export function chooseAlternative(pageId: string, alt: PageAlternative, name?: string): Command {
   return {
-    label: 'Layout angewendet',
+    label: name ? `Layout „${name}“ angewendet` : 'Layout angewendet',
     recipe: (draft) => {
       const next = applyAlternative(snapshot(draft), pageId, alt);
       const i = next.pages.findIndex((p) => p.id === pageId);

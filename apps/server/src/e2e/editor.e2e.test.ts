@@ -1,0 +1,244 @@
+// Editor Ende-zu-Ende am Handy (390 × 844, Touch) gegen die synthetischen Fixtures:
+// Buch anlegen → Seite öffnen → Alternative wählen → Bild tauschen → Undo → Export → PDF laden.
+// Wird übersprungen, wenn Chromium oder die gebaute SPA fehlen (`pnpm exec playwright install chromium`
+// bzw. `pnpm build`). Mit TVB_SCREENSHOTS=<Ordner> legt der Test Screenshots der Ansichten ab.
+
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Browser, Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateFixture } from '@tvb/fixtures';
+import { buildApp } from '../app.ts';
+import { launchBrowser } from '../export/exporter.ts';
+
+const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../web/dist');
+const shotDir = process.env.TVB_SCREENSHOTS;
+
+async function noHorizontalScroll(page: Page) {
+  // Als Ausdruck, weil der Server ohne DOM-Typen kompiliert.
+  const [scroll, client] = await page.evaluate<[number, number]>(
+    '[document.documentElement.scrollWidth, document.documentElement.clientWidth]',
+  );
+  expect(scroll, 'horizontales Scrollen').toBeLessThanOrEqual(client);
+}
+
+async function shot(page: Page, name: string) {
+  await noHorizontalScroll(page);
+  if (!shotDir) return;
+  await mkdir(shotDir, { recursive: true });
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await page.screenshot({ path: path.join(shotDir, `${name}.png`) });
+}
+
+async function mobileContext(browser: Browser) {
+  return browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    acceptDownloads: true,
+    locale: 'de-DE',
+  });
+}
+
+describe('Editor am Handy', () => {
+  let root: string | undefined;
+  let browser: Browser | null = null;
+  let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+  let base = '';
+
+  beforeAll(async () => {
+    if (!existsSync(path.join(webDist, 'index.html'))) return;
+    try {
+      browser = await launchBrowser();
+    } catch {
+      browser = null;
+      return;
+    }
+    root = await mkdtemp(path.join(os.tmpdir(), 'tvb-editor-'));
+    await generateFixture({ outDir: path.join(root, 'data') });
+    app = await buildApp({
+      host: '127.0.0.1',
+      port: 0,
+      dataDir: path.join(root, 'data'),
+      booksDir: path.join(root, 'books'),
+      cacheDir: path.join(root, 'cache'),
+      webDistDir: webDist,
+      imageConcurrency: 2,
+      mapDownload: false,
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const address = app.server.address();
+    base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await browser?.close();
+    if (root) await rm(root, { recursive: true, force: true });
+  }, 60_000);
+
+  it('legt ein Buch an, bearbeitet eine Seite, macht rückgängig und lädt das PDF', async (ctx) => {
+    if (!browser) return ctx.skip();
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      // Start
+      await page.goto(`${base}/`);
+      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().waitFor();
+      await shot(page, '01-start');
+
+      // Buch anlegen
+      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('new-book').waitFor();
+      await shot(page, '02-neues-buch');
+      await page.getByTestId('create-book').tap();
+
+      // Übersicht
+      await page.getByTestId('overview').waitFor();
+      await page.locator('.pagebtn').nth(3).waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, '03-uebersicht');
+
+      // Seite öffnen
+      await page.locator('.pagebtn').nth(3).tap();
+      await page.getByTestId('stage').waitFor();
+      await page.getByTestId('alternatives').waitFor();
+      await shot(page, '04-seite-layout');
+
+      // Alternative wählen – auf der ersten Seite, die welche hat (Blättern über den Pager).
+      const alts = page.getByTestId('alternatives').locator('.alt');
+      for (let i = 0; i < 20 && (await alts.count()) < 2; i++) {
+        await page.getByRole('button', { name: 'Nächste Seite' }).tap();
+        await page.waitForTimeout(150);
+      }
+      expect(await alts.count()).toBeGreaterThan(1);
+      await alts.nth(1).tap();
+      await expect.poll(() => alts.nth(1).getAttribute('aria-pressed')).toBe('true');
+      await expect
+        .poll(() => page.getByTestId('save-state').first().getAttribute('data-state'), { timeout: 10_000 })
+        .toBe('saved');
+      await shot(page, '05-alternative');
+
+      // Bild tauschen: Reiter Bilder, erst Foto, dann Slot
+      await page.getByRole('tab', { name: 'Bilder' }).tap();
+      await page.getByTestId('photos').waitFor();
+      const slot = page.locator('.slothit').first();
+      await slot.waitFor();
+      const slotMedia = () => slot.getAttribute('data-media');
+      const srcBefore = await slotMedia();
+      const photos = page.getByTestId('photos').locator('.photo');
+      expect(await photos.count()).toBeGreaterThan(1);
+      await photos.last().tap();
+      await shot(page, '06-bilder-gewaehlt');
+      await slot.tap();
+      await expect.poll(slotMedia).not.toBe(srcBefore);
+      await shot(page, '07-bild-getauscht');
+
+      // Undo
+      await page.getByRole('button', { name: 'Rückgängig' }).first().tap();
+      await expect.poll(slotMedia).toBe(srcBefore);
+
+      // Ausschnittmodus (Screenshot)
+      if (!(await slot.getAttribute('class'))?.includes('target')) await slot.tap();
+      await page.getByRole('button', { name: 'Ausschnitt' }).tap();
+      await page.getByTestId('crop-dpi').waitFor();
+      await shot(page, '08-ausschnitt');
+      await page.getByTestId('crop-done').tap();
+
+      // Eintrag- und Seite-Reiter (Screenshots)
+      await page.getByRole('tab', { name: 'Eintrag' }).tap();
+      await shot(page, '09-seite-eintrag');
+      await page.getByRole('tab', { name: 'Seite', exact: true }).tap();
+      await shot(page, '10-seite-seite');
+
+      // Export
+      await page.goBack();
+      await page.getByTestId('overview').waitFor();
+      await page.getByRole('button', { name: 'Exportieren' }).tap();
+      await page.getByTestId('export-start').tap();
+      await page.getByTestId('export-job').waitFor();
+      await shot(page, '11-export-laeuft');
+      const link = page.getByTestId('export-download');
+      await link.waitFor({ timeout: 120_000 });
+      await shot(page, '12-export-fertig');
+      const [download] = await Promise.all([page.waitForEvent('download'), link.tap()]);
+      const file = await download.path();
+      const bytes = await readFile(file);
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+
+      // Sicherungen
+      await page.goto(`${page.url().replace(/\/export$/, '')}/backups`);
+      await page
+        .getByRole('button', { name: /Neu generieren/ })
+        .first()
+        .waitFor();
+      await shot(page, '13-sicherungen');
+
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 240_000);
+
+  it('bleibt bei 160 Seiten bedienbar: Übersicht virtualisiert, Seiten lazy', async (ctx) => {
+    if (!browser || !app) return ctx.skip();
+    // Buch über die API anlegen und mit Kopien von Bildseiten auf 160 Seiten auffüllen.
+    const trips = (await app.inject({ url: '/api/trips' })).json<{ id: string }[]>();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/books',
+      payload: { tripId: trips[0]!.id, formatId: 'epubli-quadrat-205', title: 'Großes Buch' },
+    });
+    expect(created.statusCode).toBeLessThan(300);
+    const book = created.json<{ id: string; pages: { id: string; kind: string; entryId?: string }[] }>();
+    const got = await app.inject({ url: `/api/books/${book.id}` });
+    const imagePages = book.pages.filter((p) => p.kind === 'entry');
+    expect(imagePages.length).toBeGreaterThan(0);
+    const pages = [...book.pages];
+    for (let i = 0; pages.length < 160; i++) {
+      const src = imagePages[i % imagePages.length]!;
+      const at = pages.findIndex((p) => p.id === src.id);
+      pages.splice(at + 1, 0, { ...structuredClone(src), id: `kopie${String(i).padStart(4, '0')}` });
+    }
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      headers: { 'if-match': String(got.headers.etag), 'content-type': 'application/json' },
+      payload: { ...got.json<object>(), pages },
+    });
+    expect(put.statusCode).toBeLessThan(300);
+
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    try {
+      const t0 = Date.now();
+      await page.goto(`${base}/books/${book.id}`);
+      await page.getByTestId('overview').waitFor();
+      await page.locator('.pagebtn').first().waitFor();
+      const openMs = Date.now() - t0;
+      const total = await page.locator('.spreadcard').count();
+      const rendered = await page.locator('.spreadcard .tvb-page').count();
+      expect(total).toBeGreaterThanOrEqual(80);
+      expect(rendered).toBeLessThan(30);
+      // Ans Ende scrollen: Seiten dort werden nachgeladen.
+      await page.getByTestId('overview').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await page.locator('.spreadcard').last().locator('.tvb-page').first().waitFor();
+      await noHorizontalScroll(page);
+      // Letzte Seite öffnen und blättern.
+      await page.locator('.pagebtn').last().tap();
+      await page.getByTestId('stage').waitFor();
+      await page.getByRole('button', { name: 'Vorige Seite' }).tap();
+      await expect.poll(() => page.getByTestId('page-chip').textContent()).toMatch(/^15\d/);
+      console.info(`160 Seiten: Übersicht in ${openMs} ms, ${rendered} von ${total} Doppelseiten gerendert`);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+});
