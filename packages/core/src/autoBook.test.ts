@@ -112,8 +112,8 @@ describe('buildAutoBook', () => {
     expect(report.fillerPages).toBe(0);
     const { placements, problems } = imagePlacements(book, t);
     expect(problems).toEqual([]);
-    // 49 Eintragsbilder plus das Titelbild (ohne eigenes Trip-Titelbild aus den Einträgen gewählt)
-    expect(placements).toHaveLength(50);
+    // 49 Eintragsbilder plus Titelbild und Schlussbild (ohne eigenes Trip-Titelbild aus den Einträgen)
+    expect(placements).toHaveLength(51);
     expect(placements.filter((p) => p.level === 'bad')).toEqual([]);
     // Jede Seite hat ein auflösbares Layout, alle Rahmen liegen auf der Seite.
     const size = pageSizeMm(quadrat);
@@ -148,7 +148,9 @@ describe('buildAutoBook', () => {
 describe('Trip-Angaben', () => {
   it('liefert Tag, Kilometer, Titel und Länder', () => {
     const t = trip([1, 1, 1]);
-    expect(entryDay(t, t.entries[1]!)).toEqual({ day: 2, lastDay: 2, totalDays: 3 });
+    // Tägliche Einträge reichen bis zum nächsten Eintrag (wie in FindPenguins), der letzte bleibt ein Tag.
+    expect(entryDay(t, t.entries[1]!)).toEqual({ day: 2, lastDay: 3, totalDays: 3 });
+    expect(entryDay(t, t.entries[2]!)).toEqual({ day: 3, lastDay: 3, totalDays: 3 });
     expect(entryDistanceKm(t, t.entries[1]!)).toBe(300);
     expect(entryDistanceKm(t, t.entries[2]!)).toBeUndefined();
     expect(displayEntryTitle('3. Tag: Am Meer')).toBe('Am Meer');

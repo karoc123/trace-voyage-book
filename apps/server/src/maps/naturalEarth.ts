@@ -39,10 +39,10 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-/** Lädt fehlende Ebenen herunter und liest alle ein. */
+/** Lädt fehlende Ebenen herunter (außer `offline`) und liest alle ein. */
 export async function loadNaturalEarth(
   cacheDir: string,
-  opts: { fetch?: typeof fetch; log?: (msg: string) => void } = {},
+  opts: { fetch?: typeof fetch; log?: (msg: string) => void; offline?: boolean } = {},
 ): Promise<GeoLayers> {
   const dir = path.join(cacheDir, 'natural-earth');
   await mkdir(dir, { recursive: true });
@@ -51,6 +51,7 @@ export async function loadNaturalEarth(
   for (const [key, name] of Object.entries(NATURAL_EARTH_LAYERS) as [LayerName, string][]) {
     const file = path.join(dir, `${name}.geojson`);
     if (!(await exists(file))) {
+      if (opts.offline) throw new Error(`Natural Earth ${name} fehlt im Cache (Download abgeschaltet)`);
       opts.log?.(`Lade Natural Earth ${name} …`);
       const res = await doFetch(`${NATURAL_EARTH_BASE}/${name}.geojson`);
       if (!res.ok) throw new Error(`Natural Earth ${name}: HTTP ${res.status}`);

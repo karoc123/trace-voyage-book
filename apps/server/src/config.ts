@@ -16,6 +16,8 @@ export type Config = {
   imageConcurrency: number;
   /** Optional: Schriftdatei für Emoji (Standard: Systemschrift „Noto Color Emoji“). */
   emojiFontFile?: string | undefined;
+  /** Natural Earth für Karten bei Bedarf herunterladen (`MAP_DOWNLOAD=0` schaltet ab). */
+  mapDownload: boolean;
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -40,5 +42,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDistDir: path.resolve(env.WEB_DIST_DIR ?? path.join(repoRoot, 'apps/web/dist')),
     imageConcurrency,
     emojiFontFile: env.EMOJI_FONT_FILE ? path.resolve(env.EMOJI_FONT_FILE) : undefined,
+    mapDownload: !['0', 'false', 'no'].includes((env.MAP_DOWNLOAD ?? '1').toLowerCase()),
   };
 }

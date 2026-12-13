@@ -2,16 +2,19 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  applyAlternative,
   BookSchemaError,
-  createBook,
   createId,
   CreateBookRequestSchema,
+  EntryStateSchema,
+  pageAlternatives,
+  relayoutEntry,
   type BackupInfo,
   type Book,
   type BookSummary,
 } from '@tvb/core';
+import type { BookGenerator } from '../books/generate.ts';
 import { BookNotFoundError, type BookStore } from '../books/store.ts';
-import type { DataRepoReader } from '../data/reader.ts';
 
 /** Ganze Bücher mit 150+ Seiten passen sicher hinein (Fastify-Standard wäre 1 MB). */
 const BOOK_BODY_LIMIT = 20 * 1024 * 1024;
@@ -31,8 +34,27 @@ function handleError(reply: FastifyReply, err: unknown) {
   throw err;
 }
 
-export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStore; reader: DataRepoReader }) {
-  const { store, reader } = deps;
+const EntryPatchSchema = EntryStateSchema.partial().strict();
+
+type PageParams = { Params: { id: string; pageId: string } };
+
+export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStore; generator: BookGenerator }) {
+  const { store, generator } = deps;
+
+  /** Buch und zugehöriger Trip (mit Bildmaßen) oder eine 404-Antwort. */
+  async function loadWithTrip(reply: FastifyReply, id: string) {
+    const book = await store.get(id);
+    if (!book) {
+      void reply.code(404).send({ error: 'Buch nicht gefunden' });
+      return null;
+    }
+    const trip = await generator.trip(book.tripId);
+    if (!trip) {
+      void reply.code(409).send({ error: `Trip ${book.tripId} nicht im Data-Repo` });
+      return null;
+    }
+    return { book, trip };
+  }
 
   app.get('/api/books', async (): Promise<BookSummary[]> =>
     store.list((id, err) => app.log.warn({ err, bookId: id }, 'book.json ungültig, übersprungen')),
@@ -41,14 +63,89 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
   app.post('/api/books', async (request, reply) => {
     const body = CreateBookRequestSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: 'Ungültige Anfrage', issues: body.error.issues });
-    const trip = await reader.readTrip(body.data.tripId);
+    const trip = await generator.trip(body.data.tripId);
     if (!trip) return reply.code(404).send({ error: 'Trip nicht gefunden' });
     const { tripId: _tripId, ...options } = body.data;
     let id = createId();
     while (await store.exists(id)) id = createId();
-    const book = createBook({ ...dropUndefined(options), id, trip });
+    // Vorschlag des Auto-Layouts (PLAN.md 5)
+    const { book } = await generator.create({ ...dropUndefined(options), id, trip });
     return reply.code(201).send(await store.save(book));
   });
+
+  // „Neu generieren“: Sicherung, dann alle Anpassungen verwerfen und neu setzen (PLAN.md 5.3).
+  app.post<IdParams>('/api/books/:id/regenerate', async (request, reply) => {
+    try {
+      const loaded = await loadWithTrip(reply, request.params.id);
+      if (!loaded) return reply;
+      const backup = await store.backup(loaded.book.id);
+      const { book, report } = await generator.regenerate(loaded.book, loaded.trip);
+      return { book: await store.save(book), report, backup };
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  // Editor: Eintragszustand ändern (Gewicht, Hauptbild, Ausschluss, Text …) und nur dessen Seiten
+  // neu setzen. Body: Teil von `EntryState`, leer = nur neu setzen.
+  app.post<{ Params: { id: string; entryId: string } }>(
+    '/api/books/:id/entries/:entryId/layout',
+    async (request, reply) => {
+      try {
+        const patch = EntryPatchSchema.safeParse(request.body ?? {});
+        if (!patch.success) return reply.code(400).send({ error: 'Ungültige Anfrage', issues: patch.error.issues });
+        const loaded = await loadWithTrip(reply, request.params.id);
+        if (!loaded) return reply;
+        const { book, trip } = loaded;
+        const entryId = request.params.entryId;
+        const state = book.entries[entryId];
+        if (!state || !trip.entries.some((e) => e.id === entryId)) {
+          return reply.code(404).send({ error: 'Eintrag nicht gefunden' });
+        }
+        const next: Book = {
+          ...book,
+          entries: { ...book.entries, [entryId]: { ...state, ...dropUndefined(patch.data) } },
+        };
+        const opts = await generator.layoutOptions(next, trip);
+        return await store.save(relayoutEntry(next, trip, entryId, opts));
+      } catch (err) {
+        return handleError(reply, err);
+      }
+    },
+  );
+
+  // Editor: alternative Aufteilungen einer Bildseite (Rang 0 = bestes Layout).
+  app.get<PageParams>('/api/books/:id/pages/:pageId/alternatives', async (request, reply) => {
+    try {
+      const loaded = await loadWithTrip(reply, request.params.id);
+      if (!loaded) return reply;
+      const opts = await generator.layoutOptions(loaded.book, loaded.trip);
+      if (!loaded.book.pages.some((p) => p.id === request.params.pageId)) {
+        return reply.code(404).send({ error: 'Seite nicht gefunden' });
+      }
+      return pageAlternatives(loaded.book, loaded.trip, request.params.pageId, opts);
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string; pageId: string; rank: string } }>(
+    '/api/books/:id/pages/:pageId/alternatives/:rank',
+    async (request, reply) => {
+      try {
+        const loaded = await loadWithTrip(reply, request.params.id);
+        if (!loaded) return reply;
+        const opts = await generator.layoutOptions(loaded.book, loaded.trip);
+        const alt = pageAlternatives(loaded.book, loaded.trip, request.params.pageId, opts).find(
+          (a) => String(a.rank) === request.params.rank,
+        );
+        if (!alt) return reply.code(404).send({ error: 'Alternative nicht gefunden' });
+        return await store.save(applyAlternative(loaded.book, request.params.pageId, alt));
+      } catch (err) {
+        return handleError(reply, err);
+      }
+    },
+  );
 
   app.get<IdParams>('/api/books/:id', async (request, reply) => {
     try {

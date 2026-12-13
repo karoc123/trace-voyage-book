@@ -318,6 +318,16 @@ export async function generateFixture(opts: GenerateOptions): Promise<GenerateRe
     result.entries.push({ id, images: entry.images, draft: entry.draft ?? false });
   }
 
+  // Profilbild für die erste reisende Person (Reisende-Seite, PLAN.md 5): einfarbiges Testbild unter
+  // travelers/<name-als-kürzel>.jpg. Eigener Zufall, damit die übrigen Bilder unverändert bleiben.
+  const avatarDir = path.join(tripDir, 'travelers');
+  await mkdir(avatarDir, { recursive: true });
+  const first = TRIP.travelers[0]!;
+  await writeFile(
+    path.join(avatarDir, `${first.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`),
+    await renderTestImage({ width: 600, height: 600, label: '0', hue: 30, random: rng(7), format: 'jpg' }),
+  );
+
   return result;
 }
 

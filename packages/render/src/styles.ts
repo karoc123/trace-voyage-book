@@ -140,6 +140,17 @@ const AUTO_CSS = `
 .tvb-closing-title { margin: 2mm 0 3mm; font-size: ${T.size.title}; font-weight: 800; line-height: ${T.leading.title}; }
 .tvb-closing-line { margin: 0 0 1.2mm; font-size: 8.5pt; color: ${c['ink-soft']}; }
 .tvb-closing-line.muted { color: ${c.muted}; }
+.tvb-closing-auto.side { text-align: left; }
+.tvb-closing-auto.side .tvb-kicker { justify-content: flex-start; }
+.tvb-closing-facts { display: flex; flex-wrap: wrap; gap: 1.5mm 5mm; margin-top: 4mm; font-size: 8.5pt; color: ${c['ink-soft']}; }
+.tvb-closing-facts b { font-size: 13pt; font-weight: 800; color: ${c.ink}; }
+.tvb-travelers { position: absolute; text-align: center; color: ${c.ink}; }
+.tvb-travelers .tvb-kicker { justify-content: center; }
+.tvb-travelers-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8mm 12mm; margin-top: 9mm; }
+.tvb-traveler { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 3.5mm; }
+.tvb-traveler figcaption { font-size: 11pt; font-weight: 700; }
+.tvb-avatar { display: block; border-radius: 50%; object-fit: cover; }
+.tvb-avatar.initials { display: flex; align-items: center; justify-content: center; color: #ffffff; font-weight: 800; }
 .tvb-imprint { position: absolute; font-size: 6.2pt; line-height: 1.4; color: ${c.muted}; }
 `;
 

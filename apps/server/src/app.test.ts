@@ -22,6 +22,7 @@ beforeAll(async () => {
     cacheDir: tmp,
     webDistDir: tmp,
     imageConcurrency: 2,
+    mapDownload: false,
   };
 });
 
@@ -83,6 +84,7 @@ describe('API gegen synthetisches Data-Repo', () => {
       cacheDir: path.join(root, 'cache'),
       webDistDir: path.join(root, 'web'),
       imageConcurrency: 2,
+      mapDownload: false,
     });
   }, 60_000);
 
@@ -194,6 +196,63 @@ describe('API gegen synthetisches Data-Repo', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
     expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}` })).statusCode).toBe(404);
   });
+
+  it('erzeugt beim Anlegen einen Vorschlag und bietet die Editor-Schnittstellen an', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: fixture.tripId } });
+    expect(created.statusCode).toBe(201);
+    const book = BookSchema.parse(created.json());
+    expect(book.pages.length).toBeGreaterThanOrEqual(36);
+    expect(book.pages.length % 4).toBe(0);
+    expect(book.pages[0]!.kind).toBe('title');
+    expect(book.pages.at(-1)!.kind).toBe('closing');
+    // Profilbild aus travelers/ → Reisende-Seite; ohne Natural Earth im Cache keine Karte
+    expect(book.travelers[0]!.avatarAsset).toMatch(/^reisende-.*\.jpg$/);
+    expect(book.pages[1]!.kind).toBe('travelers');
+    expect(book.pages.some((p) => p.kind === 'map')).toBe(false);
+    const avatar = await app.inject({
+      method: 'GET',
+      url: `/api/books/${book.id}/assets/${book.travelers[0]!.avatarAsset}`,
+    });
+    expect(avatar.statusCode).toBe(200);
+
+    // Eintrag ändern und nur seine Seiten neu setzen
+    const entryId = Object.keys(book.entries).find((id) => book.pages.some((p) => p.entryId === id))!;
+    const relayout = await app.inject({
+      method: 'POST',
+      url: `/api/books/${book.id}/entries/${encodeURIComponent(entryId)}/layout`,
+      payload: { included: false },
+    });
+    expect(relayout.statusCode).toBe(200);
+    const without = BookSchema.parse(relayout.json());
+    expect(without.entries[entryId]!.included).toBe(false);
+    expect(without.pages.some((p) => p.entryId === entryId)).toBe(false);
+    expect(without.pages.length % 4).toBe(0);
+    const badPatch = await app.inject({
+      method: 'POST',
+      url: `/api/books/${book.id}/entries/${encodeURIComponent(entryId)}/layout`,
+      payload: { weight: 'riesig' },
+    });
+    expect(badPatch.statusCode).toBe(400);
+
+    // Alternativen einer Bildseite
+    const photo = without.pages.find((p) => p.layoutId === 'auto-photos' && Object.keys(p.slots).length >= 2)!;
+    const alts = await app.inject({ method: 'GET', url: `/api/books/${book.id}/pages/${photo.id}/alternatives` });
+    expect(alts.statusCode).toBe(200);
+    const list = alts.json() as { rank: number }[];
+    expect(list.length).toBeGreaterThan(1);
+    const applied = await app.inject({ method: 'POST', url: `/api/books/${book.id}/pages/${photo.id}/alternatives/1` });
+    expect(applied.statusCode).toBe(200);
+    expect(BookSchema.parse(applied.json()).pages.find((p) => p.id === photo.id)!.manual).toBe(true);
+
+    // Neu generieren: Sicherung, alle Anpassungen weg
+    const regen = await app.inject({ method: 'POST', url: `/api/books/${book.id}/regenerate` });
+    expect(regen.statusCode).toBe(200);
+    const fresh = BookSchema.parse((regen.json() as { book: unknown }).book);
+    expect(fresh.entries[entryId]!.included).toBe(true);
+    expect(fresh.pages.every((p) => !p.manual)).toBe(true);
+    expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}/backups` })).json()).toHaveLength(1);
+    expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
+  }, 60_000);
 
   it('lehnt Bücher für unbekannte Trips und ungültige Formate ab', async () => {
     expect((await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: 'fehlt' } })).statusCode).toBe(

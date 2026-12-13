@@ -8,6 +8,7 @@ import {
   displayEntryTitle,
   entryDay,
   entryDistanceKm,
+  entrySpan,
   formatNumber,
   imageCount,
   tripCountriesDe,
@@ -180,8 +181,9 @@ export function DayHeader({ book, trip, entry, frame, locatorUrl, renderText }: 
   const title = book.entries[entry.id]?.titleOverride ?? displayEntryTitle(entry.title);
   const km = entryDistanceKm(trip, entry);
   const show = book.options.entryHeader;
-  const date = toDate(entry.date);
-  const end = toDate(entry.endDate);
+  const span = entrySpan(trip, entry);
+  const date = toDate(span?.start);
+  const end = toDate(span?.end);
   const dateText = date
     ? end && end.getTime() !== date.getTime()
       ? `${DAY_MONTH.format(date)} – ${LONG_DATE.format(end)}`
@@ -472,12 +474,15 @@ export function ClosingAuto({
   format,
   side,
   mode,
+  imageBottom,
 }: {
   book: Book;
   trip: TripDetail;
   format: FormatPreset;
   side: 'left' | 'right';
   mode: 'print' | 'screen';
+  /** Unterkante des randabfallenden Schlussbildes (mm), falls vorhanden. */
+  imageBottom?: number | undefined;
 }) {
   const { bleedMm: b, safeMm: s, trimMm: t, barcodeZoneInteriorMm: zone } = format;
   const left = b + (side === 'right' ? s.inner : s.outer);
@@ -487,36 +492,133 @@ export function ClosingAuto({
   const km = trip.stats.distanceKm;
   const countries = tripCountriesDe(trip);
   const zoneRect: RectMm = { x: b + t.w - zone.w, y: b + t.h - zone.h, w: zone.w, h: zone.h };
-  const sig: RectMm = { x: left + width * 0.2, y: b + s.top + 14, w: width * 0.6, h: 86 };
   const facts = [
     days > 0 ? `${days} Tage` : '',
     km !== undefined ? `${formatNumber(km)} km` : '',
     countries.length > 0 ? `${countries.length} ${countries.length === 1 ? 'Land' : 'Länder'}` : '',
+    `${formatNumber(imageCount(trip))} Fotos`,
   ].filter(Boolean);
+  const text = (
+    <>
+      <p className="tvb-kicker" style={{ color: book.theme.accent }}>
+        Ende der Reise
+      </p>
+      <h2 className="tvb-closing-title">{book.title}</h2>
+      <p className="tvb-closing-line">{formatDateRange(range.start, range.end)}</p>
+      {countries.length > 0 && <p className="tvb-closing-line muted">{countries.join(' – ')}</p>}
+      {book.travelers.length > 0 && (
+        <p className="tvb-closing-line">{book.travelers.map((tr) => tr.name).join(' & ')}</p>
+      )}
+    </>
+  );
+  const imprint = (
+    <div className="tvb-imprint" style={{ left: mm(left), width: mm(width - zone.w), top: mm(b + t.h - s.bottom - 9) }}>
+      Gesetzt aus der Figtree.{' '}
+      {book.pages.some((p) => p.kind === 'map') ? 'Kartengrundlage: Natural Earth (gemeinfrei). ' : ''}
+      Erstellt mit TraceVoyage Book.
+    </div>
+  );
+  const barcode = mode === 'screen' && (
+    <div className="tvb-barcode-zone" style={rectStyle(zoneRect)} title="Barcode-Zone" />
+  );
+  if (imageBottom !== undefined) {
+    // Bild oben, darunter Routensignatur links und Text mit Kennzahlen rechts
+    const top = imageBottom + 10;
+    const sigW = width * 0.4;
+    const sig: RectMm = { x: left, y: top, w: sigW, h: Math.min(62, b + t.h - s.bottom - 16 - top) };
+    return (
+      <>
+        <RouteSignature trip={trip} box={sig} accent={book.theme.accent} />
+        <div
+          className="tvb-closing-auto side"
+          style={{ left: mm(left + sigW + 8), width: mm(width - sigW - 8), top: mm(top) }}
+        >
+          {text}
+          {facts.length > 0 && (
+            <div className="tvb-closing-facts">
+              {facts.map((f) => {
+                const [v, ...l] = f.split(' ');
+                return (
+                  <span key={f}>
+                    <b>{v}</b> {l.join(' ')}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        {imprint}
+        {barcode}
+      </>
+    );
+  }
+  const sig: RectMm = { x: left + width * 0.2, y: b + s.top + 14, w: width * 0.6, h: 86 };
   return (
     <>
       <RouteSignature trip={trip} box={sig} accent={book.theme.accent} />
       <div className="tvb-closing-auto" style={{ left: mm(left), width: mm(width), top: mm(sig.y + sig.h + 10) }}>
-        <p className="tvb-kicker" style={{ color: book.theme.accent }}>
-          Ende der Reise
-        </p>
-        <h2 className="tvb-closing-title">{book.title}</h2>
-        <p className="tvb-closing-line">{formatDateRange(range.start, range.end)}</p>
+        {text}
         {facts.length > 0 && <p className="tvb-closing-line">{facts.join(' · ')}</p>}
-        {countries.length > 0 && <p className="tvb-closing-line muted">{countries.join(' – ')}</p>}
-        {book.travelers.length > 0 && (
-          <p className="tvb-closing-line">{book.travelers.map((tr) => tr.name).join(' & ')}</p>
-        )}
       </div>
-      <div
-        className="tvb-imprint"
-        style={{ left: mm(left), width: mm(width - zone.w), top: mm(b + t.h - s.bottom - 9) }}
-      >
-        Gesetzt aus der Figtree.{' '}
-        {book.pages.some((p) => p.kind === 'map') ? 'Kartengrundlage: Natural Earth (gemeinfrei). ' : ''}
-        Erstellt mit TraceVoyage Book.
-      </div>
-      {mode === 'screen' && <div className="tvb-barcode-zone" style={rectStyle(zoneRect)} title="Barcode-Zone" />}
+      {imprint}
+      {barcode}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reisende (nur mit Profilbildern)
+
+export function TravelersPage({
+  book,
+  format,
+  side,
+  avatarUrl,
+}: {
+  book: Book;
+  format: FormatPreset;
+  side: 'left' | 'right';
+  avatarUrl: (file: string) => string | undefined;
+}) {
+  const { bleedMm: b, safeMm: s, trimMm: t } = format;
+  const left = b + (side === 'right' ? s.inner : s.outer);
+  const width = t.w - s.inner - s.outer;
+  const n = book.travelers.length;
+  const size = n <= 2 ? 52 : n <= 4 ? 40 : 30;
+  return (
+    <div className="tvb-travelers" style={{ left: mm(left), width: mm(width), top: mm(b + t.h * 0.3) }}>
+      <p className="tvb-kicker" style={{ color: book.theme.accent }}>
+        Ein Reisebuch von
+      </p>
+      <div className="tvb-travelers-row">
+        {book.travelers.map((tr) => {
+          const url = tr.avatarAsset ? avatarUrl(tr.avatarAsset) : undefined;
+          return (
+            <figure key={tr.name} className="tvb-traveler">
+              {url ? (
+                <img className="tvb-avatar" src={url} alt="" style={{ width: mm(size), height: mm(size) }} />
+              ) : (
+                <span
+                  className="tvb-avatar initials"
+                  style={{
+                    width: mm(size),
+                    height: mm(size),
+                    background: book.theme.accent,
+                    fontSize: mm(size * 0.36),
+                  }}
+                >
+                  {tr.name
+                    .split(/\s+/)
+                    .map((w) => w[0])
+                    .join('')
+                    .slice(0, 2)}
+                </span>
+              )}
+              <figcaption>{tr.name}</figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    </div>
   );
 }

@@ -684,7 +684,7 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   `design/mockups/README.md`): elf Buchseiten (Cover-Bogen, Titel, Reisende, Übersichtskarte,
   Statistik, Kapitel, Eintrag mit Tageskopf, Bildseiten, Panorama, Textseite, Schluss) und drei
   Editor-Ansichten (Übersicht, Seite mit Layout-Sheet, Seite mit Bildleiste). Alles synthetisch:
-  prozedurale Bilder, erfundene Karte als SVG. **Abnahme durch den Nutzer steht aus.**
+  prozedurale Bilder, erfundene Karte als SVG. **Vom Nutzer abgenommen** (vor Phase 3).
 - **Theme-Tokens v1** in `packages/render/src/tokens.ts` (`THEME_TOKENS`, `ACCENT_PRESETS`,
   `tokensToCss()`); `design/mockups/tokens.css` wird daraus erzeugt (`pnpm mockups:tokens`), ein Test
   hält beide gleich. Die Druckkomponenten aus Phase 2 nutzen die Tokens noch nicht; das gehört zu
@@ -735,3 +735,50 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 - **Für Phase 3 offen:** Bildauswahl (Dubletten, Serien, Qualität), Gesichtserkennung statt nur
   Fokuspunkt, Bildunterschriften, Kapitel je Land, Panorama-/Doppelseiten-Layouts mit dpi-Grenze,
   Layout-Alternativen im Editor, Cover.
+
+### Notizen aus Phase 3
+
+- **Aufbau:** `packages/core/src/autoBook.ts` (Buchgerüst, Seitenbudget, Editor-Funktionen),
+  `mosaic.ts` (Slot-Layouts als Guillotine-Bäume auf dem 12×12-Raster, Bewertung, Rangliste),
+  `textMeasure.ts` (Textmessung über injiziertes `measure()`), `tripFacts.ts` (`entrySpan`). Der
+  Server erzeugt den Vorschlag in `apps/server/src/books/generate.ts` (`BookGenerator`); `POST
+  /api/books`, `POST …/regenerate` und `pnpm auto-book` nutzen ihn gemeinsam.
+- **Bewertung** (`scoreFrames`): Beschnittverlust, dpi (Warn-/Sperrstufe), Fokuspunkt zu nah am
+  Rand (Gesichter), Mindestfläche je Bild, keine Streifen (Seitenverhältnis > 2,2), Hauptbild im
+  größten Rahmen, Abwechslung (Signaturen der zwei Vorseiten meiden). Doppelseitenregel: Fällt die
+  linke Seite bis in den Bund, wird die rechte gegen einen eingerückten Bereich (12 mm vom Bund)
+  mitbewertet.
+- **Raster, Abweichung:** Rahmenkanten werden auf das 12er-Raster der jeweiligen Fläche gerundet
+  (nicht des ganzen Satzspiegels), weil Mosaike unter Text in Teilflächen stehen. Unter kurzem
+  Tagestext beginnt das Mosaik auf einer halben Rasterzeile, damit kein Weißraum bleibt.
+- **Textmessung:** Core bekommt `measure()` injiziert (Standard: Schätzung über mittlere
+  Zeichenbreite). Der Server misst mit den echten Laufweiten aus den Figtree-woff-Dateien
+  (`apps/server/src/text/fontMetrics.ts`, eigener WOFF/cmap/hmtx-Leser, keine neue Abhängigkeit).
+  Lange Texte werden weiterhin nach einem Zeichenbudget auf Textseiten verteilt; das Budget leitet
+  sich aus der gemessenen Zeichendichte ab.
+- **Seitenbudget:** Rucksack über alle Einträge (Optionen je Eintrag: Seitenzahl und Kosten), Ziel
+  ≥ `minPages` und Vielfaches von 4. Füllseiten kosten 2,5 je Seite; Abweichung von der Bilddichte
+  des Gewichts kostet je Bildseite 0,8 (zu dicht) bzw. 0,3 (zu luftig). Gewichte (`WEIGHT_RULES`):
+  kompakt 5–6, normal 3–4, großzügig 1–2 Bilder je Seite. Erste Füllseite ist „Momente“ (bis zu
+  sechs Hauptbilder), weitere sind leer.
+- **EntryState:** `included`, `weight`, `heroMedia`, `excludedMedia` (Name oder `entry/name`) und
+  Textüberschreibungen wirken; Fokuspunkte aus `book.media`. „Neu generieren“ setzt Einträge,
+  Medien und Seiten zurück, behält Titel, Format, Theme, Optionen und Reisende.
+- **Datumsbereich:** Ein Eintrag reicht bis zum Tag vor dem nächsten Eintrag, wenn der 1–2 Tage
+  später liegt („Tag 1–2“, „27.–28. März 2026“), wie im Beispielbuch.
+- **Reisende-Seite, Erweiterung des Data-Repos:** Profilbilder werden unter
+  `trips/<id>/travelers/<name-kürzel>.{jpg,jpeg,png}` gesucht (Kürzel: Kleinbuchstaben,
+  Umlaute umschrieben, sonst `-`) und als `reisende-<kürzel>.<ext>` in die Buch-Assets kopiert. Die
+  Seite erscheint nur, wenn mindestens ein Profilbild da ist. Seitenfolge dann: Titel, Reisende,
+  Reise in Zahlen, Karte (Doppelseite beginnt links), sonst Titel, Karte, Zahlen.
+- **Schluss:** Bild oben (Hauptbild eines Eintrags, nicht das Titelbild, dpi ≥ Warnstufe),
+  darunter Routensignatur links, Text und Zahlenzeile (Tage, km, Länder, Fotos) rechts.
+- **`MAP_DOWNLOAD=0`:** Server lädt Natural Earth nicht nach (Tests, Offline-Betrieb); fehlt der
+  Cache, entfällt die Karte.
+- **Vergleich mit dem Beispielbuch (echte Kroatien-Reise, nur lokal):** 36 Seiten, 75 Bilder, kein
+  Bild unter `dpiBad`, zwei in der Warnstufe (≈ 130 dpi). Bilddichte ähnlich; die Vorlage wirkt
+  durch Satellitenkarte und größere Hero-Bilder hochwertiger.
+- **Offen für Phase 4/5/7:** Einträge ohne Bilder belegen eine Textseite mit viel Weißraum (könnten
+  sich eine Seite teilen); niedrig aufgelöste Einzelbilder stehen eingerückt und klein auf eigener
+  Seite; das Schlussbild kann ein Bild aus dem Innenteil wiederholen; Bildauswahl (Dubletten,
+  Serien), Gesichtserkennung statt Fokuspunkt, Panorama-Doppelseiten, Kapitel je Land.

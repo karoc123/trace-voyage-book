@@ -6,10 +6,11 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import {
+  entrySpan,
+  entryTextBlocks,
   entryTextParts,
   fitImage,
   imageFitFrameMm,
-  markdownToBlocks,
   pageLayout,
   pageSide,
   pageSizeMm,
@@ -28,7 +29,7 @@ import {
   type TripDetail,
   type TripEntry,
 } from '@tvb/core';
-import { ClosingAuto, DayHeader, StatsPage, TitleBlock } from './autoPages.tsx';
+import { ClosingAuto, DayHeader, StatsPage, TitleBlock, TravelersPage } from './autoPages.tsx';
 import { mm } from './units.ts';
 
 export type RenderMode = 'print' | 'screen';
@@ -131,11 +132,6 @@ function Blocks({ blocks, ctx }: { blocks: TextBlock[]; ctx: RenderContext }): R
   });
 }
 
-function entryBlocks(book: Book, entry: TripEntry): TextBlock[] {
-  const override = book.entries[entry.id]?.textOverrideMd;
-  return override === undefined ? entry.blocks : markdownToBlocks(override, { title: entry.title });
-}
-
 function Placeholder({ frame, label }: { frame: RectMm; label: string }) {
   return (
     <div className="tvb-slot tvb-placeholder" style={rectStyle(frame)}>
@@ -191,7 +187,8 @@ function HeaderSlot(props: SlotProps) {
   const show = book.options.entryHeader;
   const title = book.entries[entry.id]?.titleOverride ?? entry.title;
   const meta: ReactNode[] = [];
-  if (show.date && entry.date) meta.push(formatEntryDate(entry.date, entry.endDate));
+  const span = entrySpan(ctx.trip, entry);
+  if (show.date && span) meta.push(formatEntryDate(span.start, span.end));
   if (show.place && entry.country) meta.push(entry.country);
   if (show.weather && entry.weather) meta.push(<TextRuns text={entry.weather} ctx={ctx} />);
   else if (show.weather && entry.temperatureC !== undefined) meta.push(`${Math.round(entry.temperatureC)} °C`);
@@ -219,7 +216,7 @@ function TextSlot({ book, page, format, ctx, slot, side, entry }: SlotProps) {
   const state = page.slots[slot.id];
   if (!entry || state?.type !== 'text') return null;
   const frame = slotFrameMm(format, slot, side);
-  const all = entryBlocks(book, entry);
+  const all = entryTextBlocks(book, entry);
   const blocks = (state.budgets ? splitTextParts(all, state.budgets) : entryTextParts(all))[state.part] ?? [];
   const style: CSSProperties = { ...rectStyle(frame) };
   if ((slot.columns ?? 1) > 1) {
@@ -346,7 +343,22 @@ export function BookPage(props: BookPageProps) {
         <StatsPage book={book} trip={ctx.trip} format={format} side={side} renderText={renderText} />
       )}
       {page.layoutId === 'auto-closing' && (
-        <ClosingAuto book={book} trip={ctx.trip} format={format} side={side} mode={mode} />
+        <ClosingAuto
+          book={book}
+          trip={ctx.trip}
+          format={format}
+          side={side}
+          mode={mode}
+          imageBottom={page.frames?.image && page.slots.image ? page.frames.image.y + page.frames.image.h : undefined}
+        />
+      )}
+      {page.layoutId === 'auto-travelers' && (
+        <TravelersPage
+          book={book}
+          format={format}
+          side={side}
+          avatarUrl={(file) => (ctx.assetUrl ? ctx.assetUrl(file) : undefined)}
+        />
       )}
       {layout?.pageNumber && book.options.pageNumbers && (
         <PageNumber format={format} pageIndex={pageIndex} side={side} />

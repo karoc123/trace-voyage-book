@@ -1,24 +1,35 @@
-// Regelbasiertes Auto-Layout, Vorstufe zu Phase 3 (PLAN.md 5).
+// Regelbasiertes Auto-Layout (PLAN.md 5, Phase 3).
 //
 // Ablauf:
-//   1. Gerüst: Titelseite, „Reise in Zahlen“, Übersichtskarte (wenn vorhanden), Einträge, Schluss.
-//   2. Seitenbudget: Gesamtseiten = max(Mindestseiten, auf 4 aufgerundete natürliche Seitenzahl).
-//      Die Seiten für Einträge werden per Rucksack-DP so auf die Einträge verteilt, dass die Summe
-//      der Seitenkosten minimal wird (Einträge mit vielen Bildern bekommen mehr Seiten).
-//   3. Je Eintrag: Tagesauftakt (Tageskopf, Text, Mosaik darunter randabfallend), danach
-//      Bildseiten. Eine DP teilt die Bildfolge in zusammenhängende Gruppen, je Gruppe sucht die
-//      Mosaik-Engine die beste Aufteilung (Beschnitt, dpi, Mindestgröße).
-//   4. Abwechslung: linke Seiten werden gespiegelt, gleiche Aufteilungen hintereinander kosten extra.
+//   1. Gerüst: Titel → (Reisende) → (Übersichtskarte als Doppelseite) → (Reise in Zahlen) →
+//      Einträge → (Füllseiten) → Schluss. Die Karte muss auf einer Doppelseite liegen; mit
+//      Reisende-Seite rückt deshalb „Reise in Zahlen“ vor die Karte.
+//   2. Je Eintrag (`EntryState`): ausgeschlossene Einträge und Bilder fallen weg, das Hauptbild
+//      (`heroMedia`, sonst das erste Bild) soll im größten Rahmen seiner Seite liegen, das Gewicht
+//      steuert Bilder je Seite (kompakt 5–6, normal 3–4, großzügig 1–2) und Mindestgrößen.
+//   3. Tagesauftakt: Tageskopf, Text mit gemessener Höhe (`measure`, auf halbe Rasterzeilen
+//      gerundet), Mosaik auf der Restfläche. Passt der Text nicht auf zwei Drittel der Seite, läuft
+//      er zweispaltig auf Textseiten weiter.
+//   4. Seitenbudget: Gesamtseiten = max(Mindestseiten, auf 4 aufgerundete natürliche Seitenzahl).
+//      Eine Rucksack-DP verteilt die Seiten auf die Einträge (minimale Summe der Seitenkosten), je
+//      Eintrag teilt eine DP die Bildfolge in zusammenhängende Gruppen. Je Seite liefert die
+//      Mosaik-Engine eine Rangliste (Platz 1 wird gesetzt, der Rest sind Alternativen im Editor).
+//   5. Abwechslung und Doppelseite: gleiche Aufteilung wie Vor- oder Nachbarseite kostet extra;
+//      liegt links schon ein Bild am Bund, lässt die rechte Seite einen Steg zum Bund frei.
+//   6. Auffüllen: fehlende Seiten werden bevorzugt eine Bildseite „Momente“ aus Hauptbildern,
+//      sonst Leerseiten.
 //
-// Noch nicht enthalten (Phase 3): gemessene Texthöhe statt Schätzung, Kapitel, Panoramen über die
-// Doppelseite, Gewichte compact/generous, Heldenbild-Wahl, Neu-Generieren mit `manual`-Seiten.
+// Für den Editor (Phase 4): `layoutBook` (ganzes Buch neu), `regenerateBook` (verwirft alle
+// Anpassungen), `relayoutEntry` (nur die Seiten eines Eintrags), `pageAlternatives` und
+// `applyAlternative` (Rangliste einer Bildseite).
 
-import { createBook, type Book, type Frame, type Page, type Slot } from './book.ts';
+import { createBook, type Book, type EntryState, type EntryWeight, type Frame, type Page, type Slot } from './book.ts';
 import { getFormat, pageSide, pageSizeMm, type FormatId, type FormatPreset } from './formats.ts';
-import { contentBoxMm, type RectMm, type Side } from './layouts.ts';
-import { bestMosaic, coverDpi, cropLoss, type MosaicResult } from './mosaic.ts';
+import { contentBoxMm, getLayout, type RectMm, type Side } from './layouts.ts';
+import { coverDpi, cropLoss, rankMosaics, type MosaicResult } from './mosaic.ts';
 import { tripMediaKey } from './placements.ts';
-import { inlinesToText, type TextBlock } from './text.ts';
+import { markdownToBlocks, type TextBlock } from './text.ts';
+import { BODY_TEXT, columnHeightMm, estimateMeasure, lineHeightMm, type TextMeasure } from './textMeasure.ts';
 import { blockLength, splitTextParts } from './textParts.ts';
 import type { MediaItem, TripDetail, TripEntry } from './trip.ts';
 
@@ -32,33 +43,70 @@ export type AutoBookAssets = {
   locators?: Record<string, string>;
 };
 
-export type AutoBookInput = {
+/** Gemeinsame Optionen aller Layout-Funktionen. */
+export type LayoutOptions = {
+  assets?: AutoBookAssets;
+  /** Texthöhe (PLAN.md 5); Standard: Zeichenzahl-Schätzung. */
+  measure?: TextMeasure;
+};
+
+export type AutoBookInput = LayoutOptions & {
   id: string;
   trip: TripDetail;
   formatId?: FormatId;
   now?: Date;
-  assets?: AutoBookAssets;
   subtitle?: string;
+  accent?: string;
+  /** Profilbilder der Reisenden (Name → Datei unter `books/<id>/assets/`). */
+  avatars?: Record<string, string>;
 };
 
-/** Typografische Kennwerte für die Textschätzung (Brottext 9,5 pt, Zeilenabstand 1,45). */
+export const AUTO_ACCENT = '#e0502b';
+
+/** Typografische Kennwerte (Brottext 9,5 pt, Zeilenabstand 1,45). */
 export const AUTO_TEXT = {
-  lineMm: 9.5 * 1.45 * (25.4 / 72),
+  lineMm: lineHeightMm(BODY_TEXT),
   /** Mittlere Zeichenbreite Figtree 9,5 pt in mm (konservativ). */
   charMm: 1.78,
-  paragraphGapMm: 0.55 * 9.5 * (25.4 / 72),
+  paragraphGapMm: BODY_TEXT.paragraphEm * BODY_TEXT.fontPt * (25.4 / 72),
   columnGapMm: 6,
 } as const;
 
 /** Höhe des Tageskopfs in mm (Fortschrittslinie, Tag, Kicker, Titel, Metazeile). */
 export const DAY_HEADER_MM = 40;
 const GUTTER_MM = 2;
+/** Abstand Text → Mosaik. */
+const TEXT_GAP_MM = 4;
 /** Unter dieser Höhe bekommt der Tagesauftakt kein Mosaik mehr. */
 const MIN_OPENER_MOSAIC_MM = 72;
-const OPENER_MAX_IMAGES = 4;
-const PAGE_MAX_IMAGES = 6;
+/** Freier Steg am Bund (ab Beschnittkante), wenn die Gegenseite schon randabfallend am Bund ist. */
+const GUTTER_INSET_MM = 12;
+const SPREAD_PENALTY = 0.3;
+/**
+ * Kosten einer Füllseite. Hoch genug, dass kleine Bücher Bilder lieber großzügiger setzen als
+ * Leerseiten zu erzeugen, aber niedriger als ein kompakter Eintrag mit einem Bild je Seite.
+ */
+const FILLER_COST = 2.5;
 
-type Img = MediaItem & { key: string };
+type WeightRule = {
+  /** Richtwert Bilder je Bildseite. */
+  lo: number;
+  hi: number;
+  openerMax: number;
+  pageMax: number;
+  /** Mindestseite eines Rahmens auf Bildseiten. */
+  minSideMm: number;
+};
+
+export const WEIGHT_RULES: Record<EntryWeight, WeightRule> = {
+  compact: { lo: 5, hi: 6, openerMax: 5, pageMax: 6, minSideMm: 45 },
+  normal: { lo: 3, hi: 4, openerMax: 4, pageMax: 6, minSideMm: 55 },
+  generous: { lo: 1, hi: 2, openerMax: 2, pageMax: 3, minSideMm: 80 },
+};
+
+const DEFAULT_STATE: EntryState = { included: true, reviewed: false, weight: 'normal', excludedMedia: [] };
+
+type Img = MediaItem & { key: string; hero?: boolean };
 
 function imageSlot(key: string): Slot {
   return { type: 'image', media: key, zoom: 1, offset: { x: 0, y: 0 } };
@@ -73,33 +121,52 @@ const frame = (r: RectMm, columns?: 1 | 2): Frame => ({
   ...(columns ? { columns } : {}),
 });
 
-/** Geschätzte Satzhöhe in mm für Blöcke in `columns` Spalten der Breite `columnMm`. */
+/** Text eines Eintrags im Buch: Override aus dem Editor oder der Text aus dem Data-Repo. */
+export function entryTextBlocks(book: Pick<Book, 'entries'>, entry: TripEntry): TextBlock[] {
+  const override = book.entries[entry.id]?.textOverrideMd;
+  return override === undefined ? entry.blocks : markdownToBlocks(override, { title: entry.title });
+}
+
+/** Geschätzte Satzhöhe in mm (Kompatibilität; das Layout nutzt `measure`). */
 export function estimateTextHeightMm(blocks: TextBlock[], columnMm: number, columns: 1 | 2): number {
-  const perLine = Math.max(10, Math.floor(columnMm / AUTO_TEXT.charMm));
-  let lines = 0;
-  let gaps = 0;
-  for (const b of blocks) {
-    if (b.type === 'list') {
-      for (const item of b.items) lines += Math.ceil((inlinesToText(item).length * 1.05) / (perLine - 3));
-    } else {
-      lines += Math.max(1, Math.ceil((blockLength(b) * 1.05) / perLine));
-    }
-    gaps++;
-  }
-  const height = lines * AUTO_TEXT.lineMm + Math.max(0, gaps - 1) * AUTO_TEXT.paragraphGapMm;
-  if (columns === 1) return height;
-  return height / 2 + AUTO_TEXT.lineMm; // Spaltenausgleich
+  return columnHeightMm(estimateMeasure, blocks, columnMm, columns);
 }
 
 /** Zeichenbudget eines Textrahmens (konservativ, für `splitTextParts`). */
-export function textBudgetChars(heightMm: number, columnMm: number, columns: 1 | 2): number {
+export function textBudgetChars(heightMm: number, columnMm: number, columns: 1 | 2, charMm: number = AUTO_TEXT.charMm) {
   const lines = Math.floor(heightMm / AUTO_TEXT.lineMm) - 1;
-  const perLine = Math.floor(columnMm / AUTO_TEXT.charMm);
-  return Math.max(200, Math.floor(lines * columns * perLine * 0.82));
+  const perLine = Math.floor(columnMm / charMm);
+  return Math.max(200, Math.floor(lines * columns * perLine * 0.88));
 }
 
 function columnWidth(box: RectMm, columns: 1 | 2): number {
   return columns === 1 ? box.w : (box.w - AUTO_TEXT.columnGapMm) / 2;
+}
+
+/** Halbe Zeile des 12er-Seitenrasters (inklusive Beschnitt, Steg 2 mm). */
+function halfRowMm(format: FormatPreset): number {
+  return (pageSizeMm(format).h + GUTTER_MM) / 24;
+}
+
+type Ctx = {
+  book: Book;
+  trip: TripDetail;
+  format: FormatPreset;
+  page: { w: number; h: number };
+  measure: TextMeasure;
+  assets: AutoBookAssets;
+};
+
+function makeCtx(book: Book, trip: TripDetail, opts: LayoutOptions): Ctx {
+  const format = getFormat(book.formatId);
+  return {
+    book,
+    trip,
+    format,
+    page: pageSizeMm(format),
+    measure: opts.measure ?? estimateMeasure,
+    assets: opts.assets ?? {},
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -111,26 +178,33 @@ type OpenerPlan = {
   parts: number;
   /** Textrahmenhöhe auf dem Auftakt. */
   textHeightMm: number;
-  /** Höhe vom oberen Beschnittrand bis zur Oberkante des Mosaiks, oder null (kein Mosaik). */
+  /** Oberkante des Mosaiks (Seitenkoordinaten), oder null (kein Mosaik). */
   mosaicTop: number | null;
 };
 
-function planOpener(format: FormatPreset, blocks: TextBlock[]): OpenerPlan {
+function planOpener(ctx: Ctx, blocks: TextBlock[]): OpenerPlan {
+  const { format, page, measure } = ctx;
   const box = contentBoxMm(format, 'right');
-  const page = pageSizeMm(format);
   const col = columnWidth(box, 2);
   const textTop = box.y + DAY_HEADER_MM + 3;
   const textMax = box.y + box.h - textTop;
-  const hasText = blocks.length > 0;
-  const est = hasText ? estimateTextHeightMm(blocks, col, 2) : 0;
-  const withImagesMax = page.h - textTop - 6 - MIN_OPENER_MOSAIC_MM;
-  if (est <= withImagesMax) {
-    const textHeightMm = hasText ? Math.ceil(est + AUTO_TEXT.lineMm) : 0;
-    const mosaicTop = hasText ? textTop + textHeightMm + 6 : textTop;
-    return { budgets: [1e9], parts: 1, textHeightMm, mosaicTop };
+  const half = halfRowMm(format);
+  if (blocks.length === 0) {
+    return { budgets: [1e9], parts: 1, textHeightMm: 0, mosaicTop: Math.ceil((textTop - 1) / half) * half };
   }
-  // Langer Text: Auftakt nur mit Text, weitere Abschnitte auf zweispaltigen Textseiten.
-  const budgets = [textBudgetChars(textMax, col, 2), textBudgetChars(box.h, col, 2)];
+  const h2 = columnHeightMm(measure, blocks, col, 2);
+  // Passt der Text auf zwei Drittel der Fläche unter dem Kopf und bleibt Platz für Bilder?
+  const mosaicTop = Math.ceil((textTop + h2 + TEXT_GAP_MM) / half) * half;
+  if (h2 <= (textMax * 2) / 3 && page.h - mosaicTop >= MIN_OPENER_MOSAIC_MM) {
+    return { budgets: [1e9], parts: 1, textHeightMm: Math.ceil(h2 * 10) / 10, mosaicTop };
+  }
+  // Langer Text: Auftakt nur mit Text, weitere Abschnitte auf zweispaltigen Textseiten. Budgets aus
+  // der gemessenen Zeichendichte dieses Textes.
+  const chars = blocks.reduce((n, b) => n + blockLength(b), 0);
+  const single = measure(blocks, col, BODY_TEXT);
+  const lines = Math.max(1, single / AUTO_TEXT.lineMm);
+  const charMm = col / Math.max(10, chars / lines);
+  const budgets = [textBudgetChars(textMax, col, 2, charMm), textBudgetChars(box.h, col, 2, charMm)];
   const parts = splitTextParts(blocks, budgets).length;
   return { budgets, parts, textHeightMm: textMax, mosaicTop: null };
 }
@@ -138,18 +212,20 @@ function planOpener(format: FormatPreset, blocks: TextBlock[]): OpenerPlan {
 // ---------------------------------------------------------------------------------------------
 // Bildgruppen
 
-type Group = { kind: 'opener' | 'photo'; images: Img[]; result: MosaicResult | null; inset: boolean };
+type GroupKind = 'opener' | 'photo';
 
-function areaFor(format: FormatPreset, kind: 'opener' | 'photo', mosaicTop: number | null): RectMm | null {
-  const page = pageSizeMm(format);
-  if (kind === 'photo') return { x: 0, y: 0, w: page.w, h: page.h };
+/** Fläche (Koordinaten einer rechten Seite, Bund links bei x = 0). */
+function areaFor(ctx: Ctx, kind: GroupKind, mosaicTop: number | null, gutterInset = false): RectMm | null {
+  const { page } = ctx;
+  const x = gutterInset ? ctx.format.bleedMm + GUTTER_INSET_MM : 0;
+  if (kind === 'photo') return { x, y: 0, w: page.w - x, h: page.h };
   if (mosaicTop === null) return null;
-  return { x: 0, y: mosaicTop, w: page.w, h: page.h - mosaicTop };
+  return { x, y: mosaicTop, w: page.w - x, h: page.h - mosaicTop };
 }
 
 /** Einzelbild mit Rand (ohne Beschnitt) im Satzspiegel, wenn randabfallend zu viel verloren ginge. */
-function insetSingle(format: FormatPreset, img: Img): { rect: RectMm; score: number } {
-  const page = pageSizeMm(format);
+function insetSingle(ctx: Ctx, img: Img): { rect: RectMm; score: number } {
+  const { format, page } = ctx;
   const margin = format.bleedMm + 14;
   const avail = { w: page.w - 2 * margin, h: page.h - 2 * margin };
   const aspect = img.width / img.height;
@@ -170,81 +246,126 @@ function insetSingle(format: FormatPreset, img: Img): { rect: RectMm; score: num
 
 const COUNT_PENALTY: Record<number, number> = { 1: 0.35, 2: 0.08, 3: 0, 4: 0, 5: 0.08, 6: 0.22 };
 
-function groupCost(format: FormatPreset, kind: 'opener' | 'photo', images: Img[], area: RectMm, avoid?: string) {
-  const result = bestMosaic(images, {
-    area,
-    gutterMm: GUTTER_MM,
-    dpiWarn: format.dpiWarn,
-    dpiBad: format.dpiBad,
-    minSideMm: kind === 'opener' ? 30 : 36,
-    ...(avoid ? { avoidSignature: avoid } : {}),
-  });
-  let score = (result?.score ?? 1000) + (COUNT_PENALTY[images.length] ?? 0.5);
-  let inset = false;
+/** Eine Variante für eine Bildgruppe; Rahmen in Koordinaten einer rechten Seite. */
+export type GroupLayout = {
+  frames: RectMm[];
+  score: number;
+  signature: string;
+  /** Mit Rand statt randabfallend (Einzelbild). */
+  inset: boolean;
+  worstDpi: number;
+};
+
+function rankGroup(
+  ctx: Ctx,
+  kind: GroupKind,
+  images: Img[],
+  area: RectMm,
+  weight: EntryWeight,
+  avoid: readonly string[] = [],
+  limit = 1,
+): GroupLayout[] {
+  const { format } = ctx;
+  const rule = WEIGHT_RULES[weight];
+  const results: GroupLayout[] = rankMosaics(
+    images,
+    {
+      area,
+      gutterMm: GUTTER_MM,
+      dpiWarn: format.dpiWarn,
+      dpiBad: format.dpiBad,
+      minSideMm: kind === 'opener' ? 40 : rule.minSideMm,
+      avoidSignatures: avoid,
+    },
+    limit,
+  ).map((r: MosaicResult) => ({
+    frames: r.frames,
+    score: r.score + (COUNT_PENALTY[images.length] ?? 0.5),
+    signature: r.signature,
+    inset: false,
+    worstDpi: r.worstDpi,
+  }));
   if (kind === 'photo' && images.length === 1) {
     // Ein Bild auf der Seite: randabfallend wie im Bildband, solange die Auflösung reicht und
     // nicht zu viel wegfällt; sonst mit Rand.
     const img = images[0]!;
     const dpi = coverDpi(img, area);
     const loss = cropLoss(img, area);
-    if (dpi >= format.dpiBad && loss <= 0.3) {
+    const single = results[0];
+    if (single && dpi >= format.dpiBad && loss <= 0.3) {
       const warn = dpi < format.dpiWarn ? 0.25 + (format.dpiWarn - dpi) / format.dpiWarn : 0;
-      score = 0.3 + warn + loss * 0.6 + COUNT_PENALTY[1]!;
+      single.score = 0.3 + warn + loss * 0.6 + COUNT_PENALTY[1]!;
     }
-    const alt = insetSingle(format, img);
-    if (alt.score + COUNT_PENALTY[1]! < score) {
-      score = alt.score + COUNT_PENALTY[1]!;
-      inset = true;
-    }
+    const alt = insetSingle(ctx, img);
+    results.push({
+      frames: [alt.rect],
+      score: alt.score + COUNT_PENALTY[1]!,
+      signature: 'inset',
+      inset: true,
+      worstDpi: coverDpi(img, alt.rect),
+    });
+    results.sort((a, b) => a.score - b.score);
   }
-  return { result, score, inset };
+  return results.slice(0, Math.max(1, limit));
 }
 
-type EntryLayout = { cost: number; groups: Group[] };
+type EntryLayout = { cost: number; groups: { kind: GroupKind; images: Img[] }[] };
+
+type EntryPlan = {
+  entry: TripEntry;
+  state: EntryState;
+  images: Img[];
+  blocks: TextBlock[];
+  opener: OpenerPlan;
+  /** Feste Seiten des Eintrags: Auftakt + Textseiten. */
+  basePages: number;
+  /** Layout je Anzahl Bildseiten. */
+  options: Map<number, EntryLayout>;
+};
 
 /**
  * Teilt die Bilder eines Eintrags auf den Auftakt und genau `photoPages` Bildseiten auf
  * (zusammenhängende Gruppen, minimale Summe der Seitenkosten). `null`, wenn unmöglich.
  */
 function layoutEntry(
-  format: FormatPreset,
-  images: Img[],
-  opener: OpenerPlan,
+  ctx: Ctx,
+  plan: Omit<EntryPlan, 'options' | 'basePages'>,
   photoPages: number,
-  cache: Map<string, ReturnType<typeof groupCost>>,
-): EntryLayout | null {
+  cache: Map<string, number>,
+) {
+  const { images, opener, state } = plan;
+  const rule = WEIGHT_RULES[state.weight];
   const n = images.length;
-  const openerArea = areaFor(format, 'opener', opener.mosaicTop);
-  const photoArea = areaFor(format, 'photo', null)!;
-  const cost = (kind: 'opener' | 'photo', start: number, len: number) => {
+  const openerArea = areaFor(ctx, 'opener', opener.mosaicTop);
+  const photoArea = areaFor(ctx, 'photo', null)!;
+  const cost = (kind: GroupKind, start: number, len: number) => {
     const key = `${kind}:${start}:${len}`;
     let c = cache.get(key);
-    if (!c) {
-      c = groupCost(format, kind, images.slice(start, start + len), kind === 'opener' ? openerArea! : photoArea);
+    if (c === undefined) {
+      const group = images.slice(start, start + len);
+      c = rankGroup(ctx, kind, group, kind === 'opener' ? openerArea! : photoArea, state.weight)[0]?.score ?? 1000;
       cache.set(key, c);
     }
     return c;
   };
 
-  // Auftakt-Gruppe: 0 Bilder nur ohne Mosaikfläche oder ohne Bilder.
   const openerOptions: number[] = [];
   if (!openerArea || n === 0) openerOptions.push(0);
-  else for (let k = 1; k <= Math.min(OPENER_MAX_IMAGES, n); k++) openerOptions.push(k);
+  else for (let k = 1; k <= Math.min(rule.openerMax, n); k++) openerOptions.push(k);
 
   let best: EntryLayout | null = null;
   for (const k0 of openerOptions) {
     const rest = n - k0;
-    if (photoPages === 0 ? rest !== 0 : rest < photoPages || rest > photoPages * PAGE_MAX_IMAGES) continue;
-    // f[p][i]: minimale Kosten, Bilder k0..k0+i auf p Bildseiten
+    if (photoPages === 0 ? rest !== 0 : rest < photoPages || rest > photoPages * rule.pageMax) continue;
     const f: number[][] = Array.from({ length: photoPages + 1 }, () => Array<number>(rest + 1).fill(Infinity));
     const from: number[][] = Array.from({ length: photoPages + 1 }, () => Array<number>(rest + 1).fill(-1));
     f[0]![0] = 0;
     for (let p = 1; p <= photoPages; p++) {
       for (let i = 1; i <= rest; i++) {
-        for (let len = 1; len <= Math.min(PAGE_MAX_IMAGES, i); len++) {
+        for (let len = 1; len <= Math.min(rule.pageMax, i); len++) {
           const prev = f[p - 1]![i - len]!;
           if (prev === Infinity) continue;
-          const c = prev + cost('photo', k0 + i - len, len).score;
+          const c = prev + cost('photo', k0 + i - len, len);
           if (c < f[p]![i]!) {
             f[p]![i] = c;
             from[p]![i] = len;
@@ -254,40 +375,235 @@ function layoutEntry(
     }
     const photoCost = f[photoPages]![rest]!;
     if (photoCost === Infinity) continue;
-    const openerCost = k0 > 0 ? cost('opener', 0, k0).score : openerArea ? 1.5 : 0;
-    const total = openerCost + photoCost;
+    const openerCost = k0 > 0 ? cost('opener', 0, k0) : openerArea ? 1.5 : 0;
+    // Gewicht: Abweichung vom Richtwert Bilder je Bildseite. Zu dicht wiegt schwer (der Nutzer
+    // will Platz), zu luftig leicht (besser als Leerseiten, wenn das Buch Mindestseiten braucht).
+    const avg = photoPages > 0 ? rest / photoPages : rule.lo;
+    const weightCost = photoPages * (0.8 * Math.max(0, avg - rule.hi) + 0.3 * Math.max(0, rule.lo - avg));
+    const total = openerCost + photoCost + weightCost;
     if (best && total >= best.cost) continue;
-    const groups: Group[] = [];
+    const groups: EntryLayout['groups'] = [];
     let i = rest;
     for (let p = photoPages; p >= 1; p--) {
       const len = from[p]![i]!;
       const start = k0 + i - len;
-      const c = cost('photo', start, len);
-      groups.unshift({ kind: 'photo', images: images.slice(start, start + len), result: c.result, inset: c.inset });
+      groups.unshift({ kind: 'photo', images: images.slice(start, start + len) });
       i -= len;
     }
-    const oc = k0 > 0 ? cost('opener', 0, k0) : null;
-    groups.unshift({ kind: 'opener', images: images.slice(0, k0), result: oc?.result ?? null, inset: false });
+    groups.unshift({ kind: 'opener', images: images.slice(0, k0) });
     best = { cost: total, groups };
   }
   return best;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Buch
+function heroKeyOf(entry: TripEntry, state: EntryState): string | undefined {
+  const h = state.heroMedia;
+  if (!h) return undefined;
+  return h.includes('/') ? h : `${entry.id}/${h}`;
+}
 
-type EntryPlan = {
-  entry: TripEntry;
-  images: Img[];
-  opener: OpenerPlan;
-  /** Feste Seiten des Eintrags: Auftakt + Textseiten. */
-  basePages: number;
-  /** Kosten je Anzahl Bildseiten (Index = Bildseiten); Infinity = unmöglich. */
-  options: Map<number, EntryLayout>;
+/** Bilder eines Eintrags nach `EntryState` (ohne ausgeschlossene, Hauptbild markiert). */
+export function entryImages(
+  book: Pick<Book, 'entries' | 'media'>,
+  entry: TripEntry,
+): (MediaItem & { key: string; hero: boolean })[] {
+  const state = book.entries[entry.id] ?? DEFAULT_STATE;
+  const excluded = new Set(state.excludedMedia.map((m) => (m.includes('/') ? m : `${entry.id}/${m}`)));
+  const images = entry.media
+    .map((m) => ({ ...m, key: `${entry.id}/${m.name}` }))
+    .filter((m) => !excluded.has(m.key))
+    .map((m) => ({ ...m, focal: book.media[m.key]?.focal ?? m.focal, hero: false }));
+  const heroKey = heroKeyOf(entry, state);
+  const hero = images.find((m) => m.key === heroKey) ?? images[0];
+  if (hero) hero.hero = true;
+  return images;
+}
+
+function planEntry(ctx: Ctx, entry: TripEntry): EntryPlan | null {
+  const state = ctx.book.entries[entry.id] ?? DEFAULT_STATE;
+  if (!state.included) return null;
+  const images: Img[] = entryImages(ctx.book, entry);
+  const blocks = entryTextBlocks(ctx.book, entry);
+  const opener = planOpener(ctx, blocks);
+  const base = { entry, state, images, blocks, opener };
+  const options = new Map<number, EntryLayout>();
+  const cache = new Map<string, number>();
+  const rule = WEIGHT_RULES[state.weight];
+  const n = images.length;
+  const openerCap = opener.mosaicTop === null ? 0 : rule.openerMax;
+  const minPhoto = Math.max(0, Math.ceil((n - openerCap) / rule.pageMax));
+  const maxPhoto = Math.max(minPhoto, n - (opener.mosaicTop === null ? 0 : 1));
+  for (let p = minPhoto; p <= maxPhoto; p++) {
+    const l = layoutEntry(ctx, base, p, cache);
+    if (l) options.set(p, l);
+  }
+  return { ...base, basePages: opener.parts, options };
+}
+
+/** Natürliche Seitenzahl eines Eintrags (Richtwert des Gewichts). */
+function naturalPages(plan: EntryPlan): number {
+  const rule = WEIGHT_RULES[plan.state.weight];
+  const onOpener = plan.opener.mosaicTop === null ? 0 : Math.min(3, rule.openerMax);
+  const rest = Math.max(0, plan.images.length - onOpener);
+  return plan.basePages + Math.ceil(rest / ((rule.lo + rule.hi) / 2));
+}
+
+function bestOption(plan: EntryPlan): number {
+  let best = -1;
+  let cost = Infinity;
+  for (const [p, l] of plan.options) {
+    if (l.cost < cost) {
+      cost = l.cost;
+      best = p;
+    }
+  }
+  return Math.max(0, best);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Seiten bauen
+
+function mirrorRect(r: RectMm, pageW: number, side: Side): RectMm {
+  return side === 'left' ? { ...r, x: pageW - r.x - r.w } : r;
+}
+
+/** Spiegelt eine frei berechnete Seite (linke ↔ rechte Seite). */
+export function mirrorPage(page: Page, pageW: number): Page {
+  if (!page.frames || page.layoutId === 'auto-map') return page;
+  const frames: Record<string, Frame> = {};
+  for (const [id, f] of Object.entries(page.frames)) frames[id] = { ...f, x: round(pageW - f.x - f.w) };
+  return { ...page, frames };
+}
+
+/** Liegt ein Rahmen der Seite am Bund (randabfallend zur Innenseite)? */
+function bleedsToGutter(page: Page | undefined, side: Side, pageW: number): boolean {
+  if (!page?.frames || page.layoutId === 'auto-map') return page?.layoutId === 'auto-map';
+  return Object.entries(page.frames).some(([id, f]) => {
+    if (page.slots[id]?.type !== 'image') return false;
+    return side === 'right' ? f.x <= 0.01 : f.x + f.w >= pageW - 0.01;
+  });
+}
+
+type Builder = {
+  pages: Page[];
+  /** Signaturen der Mosaike je Seite (für Abwechslung). */
+  signatures: (string | undefined)[];
 };
 
-function mirror(r: RectMm, pageW: number, side: Side): RectMm {
-  return side === 'left' ? { ...r, x: pageW - r.x - r.w } : r;
+function newPage(b: Builder, p: Omit<Page, 'id' | 'manual'>, signature?: string): void {
+  b.pages.push({ id: '', manual: false, ...p });
+  b.signatures.push(signature);
+}
+
+/**
+ * Wählt die Aufteilung einer Gruppe für die Seite an Position `index`: Abwechslung zu den beiden
+ * Vorseiten, Steg am Bund, wenn die linke Gegenseite schon randabfallend am Bund ist.
+ */
+function placeGroup(
+  ctx: Ctx,
+  b: Builder,
+  kind: GroupKind,
+  images: Img[],
+  mosaicTop: number | null,
+  weight: EntryWeight,
+): GroupLayout | null {
+  if (images.length === 0) return null;
+  const index = b.pages.length;
+  const side = pageSide(index);
+  const avoid = [b.signatures[index - 1], b.signatures[index - 2]].filter((s): s is string => !!s);
+  const full = rankGroup(ctx, kind, images, areaFor(ctx, kind, mosaicTop)!, weight, avoid)[0]!;
+  if (side === 'right' && !full.inset && bleedsToGutter(b.pages[index - 1], 'left', ctx.page.w)) {
+    const inset = rankGroup(ctx, kind, images, areaFor(ctx, kind, mosaicTop, true)!, weight, avoid)[0]!;
+    if (inset.score < full.score + SPREAD_PENALTY) return inset;
+  }
+  return full;
+}
+
+function imagesToSlots(ctx: Ctx, images: Img[], layout: GroupLayout, side: Side) {
+  const slots: Record<string, Slot> = {};
+  const frames: Record<string, Frame> = {};
+  images.forEach((img, i) => {
+    const id = `img${i + 1}`;
+    slots[id] = imageSlot(img.key);
+    frames[id] = frame(mirrorRect(layout.frames[i]!, ctx.page.w, side));
+  });
+  return { slots, frames };
+}
+
+/** Seiten eines Eintrags mit `photoPages` Bildseiten, angehängt an `b`. */
+function buildEntryPages(ctx: Ctx, b: Builder, plan: EntryPlan, photoPages: number): number {
+  const layout = plan.options.get(photoPages) ?? plan.options.get(bestOption(plan));
+  const { entry, opener, state } = plan;
+  let placed = 0;
+  // Auftakt
+  {
+    const side = pageSide(b.pages.length);
+    const box = contentBoxMm(ctx.format, side);
+    const header: Slot = { type: 'entryHeader' };
+    const locator = ctx.book.options.entryLocator ? ctx.assets.locators?.[entry.id] : undefined;
+    if (locator) header.locator = locator;
+    let slots: Record<string, Slot> = { header };
+    let frames: Record<string, Frame> = { header: frame({ x: box.x, y: box.y, w: box.w, h: DAY_HEADER_MM }) };
+    if (plan.blocks.length > 0) {
+      slots.text = { type: 'text', part: 0, ...(opener.parts > 1 ? { budgets: opener.budgets } : {}) };
+      frames.text = frame({ x: box.x, y: box.y + DAY_HEADER_MM + 3, w: box.w, h: opener.textHeightMm }, 2);
+    }
+    const group = layout?.groups[0];
+    const g = group ? placeGroup(ctx, b, 'opener', group.images, opener.mosaicTop, state.weight) : null;
+    if (group && g) {
+      const s = imagesToSlots(ctx, group.images, g, side);
+      slots = { ...slots, ...s.slots };
+      frames = { ...frames, ...s.frames };
+      placed += group.images.length;
+    }
+    newPage(b, { kind: 'entry', entryId: entry.id, layoutId: 'auto-day', slots, frames }, g?.signature);
+  }
+  // Textseiten
+  for (let part = 1; part < opener.parts; part++) {
+    const box = contentBoxMm(ctx.format, pageSide(b.pages.length));
+    newPage(b, {
+      kind: 'entry',
+      entryId: entry.id,
+      layoutId: 'auto-text',
+      slots: { text: { type: 'text', part, budgets: opener.budgets } },
+      frames: { text: frame(box, 2) },
+    });
+  }
+  // Bildseiten
+  for (const group of layout?.groups.slice(1) ?? []) {
+    const side = pageSide(b.pages.length);
+    const g = placeGroup(ctx, b, 'photo', group.images, null, state.weight)!;
+    const { slots, frames } = imagesToSlots(ctx, group.images, g, side);
+    placed += group.images.length;
+    newPage(b, { kind: 'entry', entryId: entry.id, layoutId: 'auto-photos', slots, frames }, g.signature);
+  }
+  return placed;
+}
+
+function hasTravelersPage(book: Book): boolean {
+  return book.options.travelersPage && book.travelers.length > 0 && book.travelers.some((t) => !!t.avatarAsset);
+}
+
+/** Titelbild ohne eigenes Trip-Titelbild: Querformat mit bester Auflösung im Titelrahmen. */
+function pickTitleImage(images: Img[], format: FormatPreset): Img | undefined {
+  const page = pageSizeMm(format);
+  const f = { w: page.w, h: page.h * 0.66 };
+  return [...images].map((img) => ({ img, s: coverDpi(img, f) - 300 * cropLoss(img, f) })).sort((a, b) => b.s - a.s)[0]
+    ?.img;
+}
+
+/** Bild für die Schlussseite: Hauptbild des letzten Eintrags, das im Querstreifen gut aussieht. */
+function pickClosingImage(ctx: Ctx, plans: EntryPlan[], exclude: string | undefined): Img | undefined {
+  const f = closingImageRect(ctx);
+  const candidates = [...plans].reverse().flatMap((p) => p.images.filter((i) => i.hero || i === p.images.at(-1)));
+  return candidates
+    .filter((i) => i.key !== exclude && coverDpi(i, f) >= ctx.format.dpiWarn)
+    .map((img, rank) => ({ img, s: cropLoss(img, f) + rank * 0.05 }))
+    .sort((a, b) => a.s - b.s)[0]?.img;
+}
+
+function closingImageRect(ctx: Ctx): RectMm {
+  return { x: 0, y: 0, w: ctx.page.w, h: Math.round(ctx.page.h * 0.46) };
 }
 
 export type AutoBookReport = {
@@ -298,51 +614,100 @@ export type AutoBookReport = {
   perEntry: { entryId: string; pages: number; images: number }[];
 };
 
-export function buildAutoBook(input: AutoBookInput): { book: Book; report: AutoBookReport } {
-  const { trip } = input;
-  const book = createBook({
-    id: input.id,
-    trip,
-    title: trip.title,
-    subtitle: input.subtitle ?? '',
-    ...(input.formatId ? { formatId: input.formatId } : {}),
-    ...(input.now ? { now: input.now } : {}),
-  });
-  book.theme.accent = '#e0502b';
-  const format = getFormat(book.formatId);
-  const page = pageSizeMm(format);
+type Skeleton = { front: number; hasMap: boolean };
 
-  // Einträge planen
-  const plans: EntryPlan[] = trip.entries.map((entry) => {
-    const images: Img[] = entry.media.map((m) => ({ ...m, key: `${entry.id}/${m.name}` }));
-    const opener = planOpener(format, entry.blocks);
-    return { entry, images, opener, basePages: opener.parts, options: new Map() };
+function frontPages(ctx: Ctx, b: Builder, plans: EntryPlan[]): Skeleton {
+  const { book, trip, format, page } = ctx;
+  // Titel
+  const all = plans.flatMap((p) => p.images);
+  const titleKey = trip.titleImage ? tripMediaKey(trip.titleImage.name) : pickTitleImage(all, format)?.key;
+  const titleImageH = Math.round(page.h * 0.66);
+  newPage(b, {
+    kind: 'title',
+    layoutId: 'auto-title',
+    slots: titleKey ? { image: imageSlot(titleKey) } : {},
+    frames: titleKey ? { image: frame({ x: 0, y: 0, w: page.w, h: titleImageH }) } : {},
   });
-
-  for (const plan of plans) {
-    const cache = new Map<string, ReturnType<typeof groupCost>>();
-    const n = plan.images.length;
-    const minPhoto = Math.max(0, Math.ceil((n - (plan.opener.mosaicTop === null ? 0 : OPENER_MAX_IMAGES)) / 6));
-    const maxPhoto = Math.max(minPhoto, n - (plan.opener.mosaicTop === null ? 0 : 1));
-    for (let p = minPhoto; p <= maxPhoto; p++) {
-      const l = layoutEntry(format, plan.images, plan.opener, p, cache);
-      if (l) plan.options.set(p, l);
+  if (hasTravelersPage(book)) newPage(b, { kind: 'travelers', layoutId: 'auto-travelers', slots: {}, frames: {} });
+  const map = book.options.overviewMap ? ctx.assets.map : undefined;
+  const stats = book.options.statsPage;
+  // Die Karte braucht eine Doppelseite (links gerade Seitenzahl).
+  if (stats && map && pageSide(b.pages.length) === 'right') {
+    newPage(b, { kind: 'stats', layoutId: 'auto-stats', slots: {}, frames: {} });
+  }
+  if (map) {
+    if (pageSide(b.pages.length) === 'right') newPage(b, { kind: 'blank', layoutId: 'blank', slots: {} });
+    const full = frame({ x: 0, y: 0, w: page.w, h: page.h });
+    for (const asset of [map.left, map.right]) {
+      newPage(b, { kind: 'map', layoutId: 'auto-map', slots: { map: { type: 'map', asset } }, frames: { map: full } });
     }
   }
+  if (stats && !b.pages.some((p) => p.kind === 'stats')) {
+    newPage(b, { kind: 'stats', layoutId: 'auto-stats', slots: {}, frames: {} });
+  }
+  return { front: b.pages.length, hasMap: !!map };
+}
 
-  // Gerüst und Seitenbudget
-  const hasMap = !!input.assets?.map;
-  const fixed = 2 + (hasMap ? 2 : 0) + 1; // Titel, Karte (Doppelseite), Zahlen, Schluss
-  // Natürliche Seitenzahl: etwa vier Bilder je Bildseite.
-  const natural = plans.reduce((s, p) => {
-    const rest = Math.max(0, p.images.length - (p.opener.mosaicTop === null ? 0 : 3));
-    return s + p.basePages + Math.ceil(rest / 4);
-  }, 0);
-  const total = Math.max(format.minPages, Math.ceil((fixed + natural) / 4) * 4);
+/** Füllseiten: zuerst „Momente“ aus Hauptbildern (mindestens drei), dann Leerseiten. */
+function fillerPages(ctx: Ctx, b: Builder, plans: EntryPlan[], count: number): void {
+  for (let i = 0; i < count; i++) {
+    const heroes = plans.flatMap((p) => p.images.filter((img) => img.hero)).map((img) => ({ ...img, hero: false }));
+    if (i === 0 && heroes.length >= 3) {
+      const pick =
+        heroes.length <= 6 ? heroes : heroes.filter((_, k) => k % Math.ceil(heroes.length / 6) === 0).slice(0, 6);
+      const g = placeGroup(ctx, b, 'photo', pick, null, 'normal');
+      if (g && g.score < 100) {
+        const { slots, frames } = imagesToSlots(ctx, pick, g, pageSide(b.pages.length));
+        newPage(b, { kind: 'blank', layoutId: 'auto-moments', slots, frames }, g.signature);
+        continue;
+      }
+    }
+    newPage(b, { kind: 'blank', layoutId: 'blank', slots: {} });
+  }
+}
+
+function closingPage(ctx: Ctx, b: Builder, plans: EntryPlan[]): void {
+  const titleSlot = b.pages[0]?.slots.image;
+  const img = pickClosingImage(ctx, plans, titleSlot?.type === 'image' ? titleSlot.media : undefined);
+  newPage(b, {
+    kind: 'closing',
+    layoutId: 'auto-closing',
+    slots: img ? { image: imageSlot(img.key) } : {},
+    frames: img ? { image: frame(closingImageRect(ctx)) } : {},
+  });
+}
+
+function finish(b: Builder): Page[] {
+  return b.pages.map((p, i) => ({ ...p, id: `p${String(i + 1).padStart(3, '0')}` }));
+}
+
+/** Zielseitenzahl: mindestens `minPages`, Vielfaches von `pageMultiple`. */
+export function targetPageCount(format: FormatPreset, pages: number): number {
+  return Math.max(format.minPages, Math.ceil(pages / format.pageMultiple) * format.pageMultiple);
+}
+
+/**
+ * Berechnet alle Seiten eines Buches aus Trip und Buchzustand (`entries`, `media`, `options`,
+ * `travelers`). Manuelle Seiten werden ersetzt; für Änderungen an einem Eintrag `relayoutEntry`.
+ */
+export function layoutBook(
+  book: Book,
+  trip: TripDetail,
+  opts: LayoutOptions = {},
+): { book: Book; report: AutoBookReport } {
+  const ctx = makeCtx(book, trip, opts);
+  const plans = trip.entries.map((e) => planEntry(ctx, e)).filter((p): p is EntryPlan => p !== null);
+  const b: Builder = { pages: [], signatures: [] };
+  const { front } = frontPages(ctx, b, plans);
+
+  // Seitenbudget
+  const fixed = front + 1;
+  const natural = plans.reduce((s, p) => s + naturalPages(p), 0);
+  const total = targetPageCount(ctx.format, fixed + natural);
   const budget = total - fixed;
 
   // Rucksack: genau `budget` Eintragsseiten, minimale Kosten
-  const dp: number[] = Array<number>(budget + 1).fill(Infinity);
+  let dp: number[] = Array<number>(budget + 1).fill(Infinity);
   dp[0] = 0;
   const choice: Map<number, number>[] = [];
   for (const plan of plans) {
@@ -361,129 +726,242 @@ export function buildAutoBook(input: AutoBookInput): { book: Book; report: AutoB
       }
     }
     choice.push(pick);
-    dp.splice(0, dp.length, ...next);
+    dp = next;
   }
-  // Ziel: genau das Budget; sonst die größte erreichbare Seitenzahl (Rest = Füllseiten)
-  let target = budget;
-  while (target > 0 && dp[target] === Infinity) target--;
-  const chosen: number[] = Array<number>(plans.length).fill(0);
-  {
+  // Seitenzahl der Einträge: Summe der Kosten plus Füllseiten für den Rest
+  let target = -1;
+  for (let u = 0; u <= budget; u++) {
+    if (dp[u] === Infinity) continue;
+    if (target < 0 || dp[u]! + FILLER_COST * (budget - u) < dp[target]! + FILLER_COST * (budget - target)) target = u;
+  }
+  if (target < 0) target = 0;
+  const chosen: number[] = plans.map(bestOption);
+  if (dp[target] !== Infinity) {
     let u = target;
     for (let e = plans.length - 1; e >= 0; e--) {
-      // Rückwärts: Vorgänger finden, der zu `u` geführt hat (neu rechnen, da `dp` überschrieben)
       const photo = choice[e]!.get(u);
-      if (photo === undefined) throw new Error('Auto-Layout: Seitenverteilung nicht rekonstruierbar');
+      if (photo === undefined) break;
       chosen[e] = photo;
       u -= plans[e]!.basePages + photo;
     }
   }
-  const fillerPages = budget - target;
 
-  // Seiten bauen
-  const pages: Page[] = [];
-  const add = (p: Omit<Page, 'id' | 'manual'>) => {
-    pages.push({ id: `p${String(pages.length + 1).padStart(3, '0')}`, manual: false, ...p });
-  };
-  const side = () => pageSide(pages.length);
-  const full: RectMm = { x: 0, y: 0, w: page.w, h: page.h };
-
-  // 1 Titel
-  const all = plans.flatMap((p) => p.images);
-  const titleKey = trip.titleImage ? tripMediaKey(trip.titleImage.name) : pickTitleImage(all, format)?.key;
-  const titleImageH = Math.round(page.h * 0.66);
-  add({
-    kind: 'title',
-    layoutId: 'auto-title',
-    slots: titleKey ? { image: imageSlot(titleKey) } : {},
-    frames: titleKey ? { image: frame({ x: 0, y: 0, w: page.w, h: titleImageH }) } : {},
-  });
-  // 2–3 Karte als Doppelseite
-  const map = input.assets?.map;
-  if (map) {
-    for (const asset of [map.left, map.right]) {
-      add({ kind: 'map', layoutId: 'auto-map', slots: { map: { type: 'map', asset } }, frames: { map: frame(full) } });
-    }
-  }
-  // Reise in Zahlen
-  add({ kind: 'stats', layoutId: 'auto-stats', slots: {}, frames: {} });
-
-  let prevSignature: string | undefined;
   let placedImages = 0;
   const perEntry: AutoBookReport['perEntry'] = [];
   plans.forEach((plan, e) => {
-    const layout = plan.options.get(chosen[e]!)!;
-    const startPages = pages.length;
-    const { entry, opener } = plan;
-    const box = () => contentBoxMm(format, side());
-    // Auftakt
-    {
-      const s = side();
-      const b = box();
-      const header: Slot = { type: 'entryHeader' };
-      const locator = input.assets?.locators?.[entry.id];
-      if (locator) header.locator = locator;
-      const slots: Record<string, Slot> = { header };
-      const frames: Record<string, Frame> = { header: frame({ x: b.x, y: b.y, w: b.w, h: DAY_HEADER_MM }) };
-      if (entry.blocks.length > 0) {
-        slots.text = { type: 'text', part: 0, ...(opener.parts > 1 ? { budgets: opener.budgets } : {}) };
-        frames.text = frame({ x: b.x, y: b.y + DAY_HEADER_MM + 3, w: b.w, h: opener.textHeightMm }, 2);
-      }
-      const group = layout.groups[0]!;
-      group.images.forEach((img, i) => {
-        const id = `img${i + 1}`;
-        slots[id] = imageSlot(img.key);
-        frames[id] = frame(mirror(group.result!.frames[i]!, page.w, s));
-      });
-      placedImages += group.images.length;
-      add({ kind: 'entry', entryId: entry.id, layoutId: 'auto-day', slots, frames });
-    }
-    // Textseiten
-    for (let part = 1; part < opener.parts; part++) {
-      const b = box();
-      add({
-        kind: 'entry',
-        entryId: entry.id,
-        layoutId: 'auto-text',
-        slots: { text: { type: 'text', part, budgets: opener.budgets } },
-        frames: { text: frame(b, 2) },
-      });
-    }
-    // Bildseiten
-    for (const group of layout.groups.slice(1)) {
-      const s = side();
-      let result = group.result;
-      if (!group.inset && group.images.length > 1) {
-        // Abwechslung zur Vorseite
-        const again = groupCost(format, 'photo', group.images, full, prevSignature);
-        if (again.result) result = again.result;
-      }
-      const slots: Record<string, Slot> = {};
-      const frames: Record<string, Frame> = {};
-      group.images.forEach((img, i) => {
-        const id = `img${i + 1}`;
-        slots[id] = imageSlot(img.key);
-        frames[id] = frame(group.inset ? insetSingle(format, img).rect : mirror(result!.frames[i]!, page.w, s));
-      });
-      prevSignature = result?.signature;
-      placedImages += group.images.length;
-      add({ kind: 'entry', entryId: entry.id, layoutId: 'auto-photos', slots, frames });
-    }
-    perEntry.push({ entryId: entry.id, pages: pages.length - startPages, images: plan.images.length });
+    const start = b.pages.length;
+    placedImages += buildEntryPages(ctx, b, plan, chosen[e]!);
+    perEntry.push({ entryId: plan.entry.id, pages: b.pages.length - start, images: plan.images.length });
   });
+  const fill = Math.max(0, targetPageCount(ctx.format, b.pages.length + 1) - b.pages.length - 1);
+  fillerPages(ctx, b, plans, fill);
+  closingPage(ctx, b, plans);
 
-  for (let i = 0; i < fillerPages; i++) add({ kind: 'blank', layoutId: 'blank', slots: {} });
-  add({ kind: 'closing', layoutId: 'auto-closing', slots: {}, frames: {} });
-
+  const pages = finish(b);
   return {
     book: { ...book, pages },
-    report: { pages: pages.length, images: all.length, placedImages, fillerPages, perEntry },
+    report: {
+      pages: pages.length,
+      images: plans.reduce((n, p) => n + p.images.length, 0),
+      placedImages,
+      fillerPages: fill,
+      perEntry,
+    },
   };
 }
 
-/** Titelbild ohne eigenes Trip-Titelbild: Querformat mit bester Auflösung im Titelrahmen. */
-function pickTitleImage(images: Img[], format: FormatPreset): Img | undefined {
-  const page = pageSizeMm(format);
-  const f = { w: page.w, h: page.h * 0.66 };
-  return [...images].map((img) => ({ img, s: coverDpi(img, f) - 300 * cropLoss(img, f) })).sort((a, b) => b.s - a.s)[0]
-    ?.img;
+/** Neues Buch mit Vorschlag (CLI, `POST /api/books`). */
+export function buildAutoBook(input: AutoBookInput): { book: Book; report: AutoBookReport } {
+  const { trip } = input;
+  const book = createBook({
+    id: input.id,
+    trip,
+    title: trip.title,
+    subtitle: input.subtitle ?? '',
+    accent: input.accent ?? AUTO_ACCENT,
+    ...(input.formatId ? { formatId: input.formatId } : {}),
+    ...(input.now ? { now: input.now } : {}),
+  });
+  if (input.avatars) {
+    book.travelers = book.travelers.map((t) => {
+      const avatar = input.avatars?.[t.name];
+      return avatar ? { ...t, avatarAsset: avatar } : t;
+    });
+  }
+  return layoutBook(book, trip, input);
+}
+
+/**
+ * „Neu generieren“ (PLAN.md 5.3): verwirft alle Anpassungen (Eintragszustände, Bildausschnitte,
+ * manuelle Seiten) und rechnet das Buch neu. Titel, Format, Farbe, Optionen und Reisende bleiben.
+ */
+export function regenerateBook(
+  book: Book,
+  trip: TripDetail,
+  opts: LayoutOptions & { now?: Date } = {},
+): { book: Book; report: AutoBookReport } {
+  const fresh = createBook({ id: book.id, trip, formatId: book.formatId, ...(opts.now ? { now: opts.now } : {}) });
+  const reset: Book = { ...book, entries: fresh.entries, media: {}, generated: fresh.generated };
+  return layoutBook(reset, trip, opts);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editor-Schnittstellen (Phase 4)
+
+/**
+ * Rechnet nur die Seiten eines Eintrags neu (nach Gewicht, Hauptbild, Ausschluss, Text).
+ * Seiten anderer Einträge bleiben unverändert; ändert sich die Seitenzahl, werden die folgenden
+ * frei berechneten Seiten gespiegelt (Seitenwechsel links/rechts) und die Füllseiten vor dem
+ * Schluss so angepasst, dass Mindestseiten und Vielfaches von 4 stimmen.
+ * Ein ausgeschlossener Eintrag verliert seine Seiten; ein wieder eingeschlossener wird an seiner
+ * chronologischen Stelle eingefügt.
+ */
+export function relayoutEntry(book: Book, trip: TripDetail, entryId: string, opts: LayoutOptions = {}): Book {
+  const ctx = makeCtx(book, trip, opts);
+  const entry = trip.entries.find((e) => e.id === entryId);
+  if (!entry) throw new Error(`Eintrag ${entryId} nicht im Trip`);
+  const old = book.pages;
+  const own = old.flatMap((p, i) => (p.entryId === entryId ? [i] : []));
+  let at: number;
+  if (own.length > 0) at = own[0]!;
+  else {
+    // Einfügestelle: nach den Seiten des letzten vorangehenden Eintrags
+    const order = trip.entries.map((e) => e.id);
+    const before = new Set(order.slice(0, order.indexOf(entryId)));
+    const lastBefore = old.reduce((m, p, i) => (p.entryId && before.has(p.entryId) ? i : m), -1);
+    const firstEntry = old.findIndex((p) => p.kind === 'entry');
+    at = lastBefore >= 0 ? lastBefore + 1 : firstEntry >= 0 ? firstEntry : old.findIndex((p) => p.kind === 'closing');
+    if (at < 0) at = old.length;
+  }
+  const kept = old.filter((p) => p.entryId !== entryId);
+  const b: Builder = { pages: kept.slice(0, at), signatures: kept.slice(0, at).map(() => undefined) };
+  const plan = planEntry(ctx, entry);
+  if (plan) {
+    // Seitenzahl wie im ganzen Buch: Kosten des Eintrags plus nötige Füllseiten
+    const isFill = (p: Page) => p.kind === 'blank' && (p.layoutId === 'blank' || p.layoutId === 'auto-moments');
+    const others = kept.filter((p) => !isFill(p)).length;
+    let best = bestOption(plan);
+    let bestCost = Infinity;
+    for (const [photo, layout] of plan.options) {
+      const content = others + plan.basePages + photo;
+      const cost = layout.cost + FILLER_COST * (targetPageCount(ctx.format, content) - content);
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = photo;
+      }
+    }
+    buildEntryPages(ctx, b, plan, best);
+  }
+
+  // Füllseiten vor dem Schluss anpassen (Mindestseiten, Vielfaches von 4)
+  const isFiller = (p: Page) => p.kind === 'blank' && (p.layoutId === 'blank' || p.layoutId === 'auto-moments');
+  let rest = kept.slice(at);
+  const closingAt = rest.findIndex((p) => p.kind === 'closing');
+  const tail = closingAt >= 0 ? rest.slice(closingAt) : [];
+  rest = closingAt >= 0 ? rest.slice(0, closingAt) : rest;
+  const fillers: Page[] = [];
+  while (rest.length > 0 && isFiller(rest.at(-1)!)) fillers.unshift(rest.pop()!);
+  const content = b.pages.length + rest.length + tail.length;
+  const need = targetPageCount(ctx.format, content) - content;
+  // Leerseiten zuerst entfernen, die Momente-Seite zuletzt
+  while (fillers.length > need) {
+    const blank = fillers.findLastIndex((p) => p.layoutId === 'blank');
+    fillers.splice(blank >= 0 ? blank : fillers.length - 1, 1);
+  }
+  while (fillers.length < need) fillers.push({ id: '', kind: 'blank', layoutId: 'blank', slots: {}, manual: false });
+
+  // Seiten, die die Seite gewechselt haben (links ↔ rechts), spiegeln
+  const start = b.pages.length;
+  const moved = [...rest, ...fillers, ...tail].map((p, k) => {
+    const oldIndex = old.indexOf(p);
+    return oldIndex >= 0 && (start + k - oldIndex) % 2 !== 0 ? mirrorPage(p, ctx.page.w) : p;
+  });
+  return { ...book, pages: renumber([...b.pages, ...moved], old) };
+}
+
+/** Vergibt IDs neu, behält aber vorhandene IDs unveränderter Seiten. */
+function renumber(pages: Page[], old: Page[]): Page[] {
+  const used = new Set<string>();
+  const oldIds = new Set(old.map((p) => p.id));
+  let n = old.length;
+  const fresh = () => {
+    let id: string;
+    do id = `p${String(++n).padStart(3, '0')}`;
+    while (oldIds.has(id) || used.has(id));
+    return id;
+  };
+  return pages.map((p) => {
+    const id = p.id && !used.has(p.id) ? p.id : fresh();
+    used.add(id);
+    return { ...p, id };
+  });
+}
+
+export type PageAlternative = {
+  /** Rang (0 = aktuell bestes Layout). */
+  rank: number;
+  score: number;
+  signature: string;
+  /** Rahmen je Slot-ID (nur Bilder; Kopf und Text bleiben). */
+  frames: Record<string, Frame>;
+  worstDpi: number;
+};
+
+/**
+ * Rangliste der Aufteilungen für die Bilder einer frei berechneten Bildseite (`auto-photos`,
+ * `auto-day`, `auto-moments`): gleiche Bilder, gleiche Fläche, verschiedene Aufteilungen.
+ * Platz 0 ist die beste Variante; der Editor zeigt die übrigen als „Alternativen“.
+ */
+export function pageAlternatives(
+  book: Book,
+  trip: TripDetail,
+  pageId: string,
+  opts: LayoutOptions & { limit?: number } = {},
+): PageAlternative[] {
+  const ctx = makeCtx(book, trip, opts);
+  const index = book.pages.findIndex((p) => p.id === pageId);
+  const page = book.pages[index];
+  if (!page || !['auto-photos', 'auto-day', 'auto-moments'].includes(page.layoutId)) return [];
+  const side = pageSide(index);
+  const ids = Object.keys(page.slots).filter((id) => page.slots[id]?.type === 'image');
+  const byKey = new Map<string, Img>();
+  for (const e of trip.entries) for (const img of entryImages(book, e)) byKey.set(img.key, img);
+  const images = ids.map((id) => {
+    const s = page.slots[id];
+    return s?.type === 'image' ? byKey.get(s.media) : undefined;
+  });
+  if (images.length === 0 || images.some((i) => !i)) return [];
+  const imgs = images as Img[];
+  const weight = (page.entryId && book.entries[page.entryId]?.weight) || 'normal';
+  // Fläche aus den bisherigen Rahmen ableiten (randabfallend, mit Steg am Bund, unter dem Text)
+  const current = ids
+    .map((id) => page.frames?.[id])
+    .filter((f): f is Frame => !!f)
+    .map((f) => mirrorRect(f, ctx.page.w, side));
+  const minX = Math.min(...current.map((f) => f.x));
+  const minY = Math.min(...current.map((f) => f.y));
+  const kind: GroupKind = page.layoutId === 'auto-day' ? 'opener' : 'photo';
+  const inset = minX > 0.01 && minX < ctx.format.bleedMm + GUTTER_INSET_MM + 1 && !(imgs.length === 1 && minY > 0.01);
+  const area = kind === 'opener' ? areaFor(ctx, 'opener', minY, inset)! : areaFor(ctx, 'photo', null, inset)!;
+  const limit = opts.limit ?? 6;
+  return rankGroup(ctx, kind, imgs, area, weight, [], limit).map((g, rank) => {
+    const frames: Record<string, Frame> = {};
+    ids.forEach((id, i) => (frames[id] = frame(mirrorRect(g.frames[i]!, ctx.page.w, side))));
+    return { rank, score: g.score, signature: g.signature, frames, worstDpi: g.worstDpi };
+  });
+}
+
+/** Übernimmt eine Alternative (nur Bildrahmen der Seite); die Seite gilt danach als manuell. */
+export function applyAlternative(book: Book, pageId: string, alt: PageAlternative): Book {
+  return {
+    ...book,
+    pages: book.pages.map((p) =>
+      p.id === pageId ? { ...p, frames: { ...(p.frames ?? {}), ...alt.frames }, manual: true } : p,
+    ),
+  };
+}
+
+/** Ist das Layout eine frei berechnete Seite des Auto-Layouts? */
+export function isAutoLayout(layoutId: string): boolean {
+  return !!getLayout(layoutId)?.dynamic;
 }

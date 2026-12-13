@@ -3,6 +3,7 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { APP_NAME } from '@tvb/core';
+import { BookGenerator } from './books/generate.ts';
 import { BookStore } from './books/store.ts';
 import type { Config } from './config.ts';
 import { DataRepoReader } from './data/reader.ts';
@@ -61,7 +62,15 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
   const store = new BookStore(config.booksDir);
   registerTripRoutes(app, { reader, images });
   registerMediaRoutes(app, { images });
-  registerBookRoutes(app, { store, reader });
+  const generator = new BookGenerator({
+    reader,
+    images,
+    store,
+    cacheDir: config.cacheDir,
+    mapDownload: config.mapDownload,
+    log: (msg) => app.log.info(msg),
+  });
+  registerBookRoutes(app, { store, generator });
   const emoji = new EmojiService({
     cacheDir: config.cacheDir,
     fontFile: config.emojiFontFile,

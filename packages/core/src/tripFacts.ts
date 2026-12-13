@@ -28,14 +28,30 @@ export function tripDayCount(trip: TripDetail): number {
   return a === null || b === null || b < a ? 0 : b - a + 1;
 }
 
+/**
+ * Zeitraum eines Eintrags für die Anzeige: `endDate` aus den Daten, sonst bis zum Datum des nächsten
+ * Eintrags, wenn der ein oder zwei Tage später liegt (Tagesberichte reichen bis zur nächsten
+ * Übernachtung, wie im Fotobuch-Vorbild „Tag 1–2, 27.–28. März“). Der letzte Eintrag bleibt ein Tag.
+ */
+export function entrySpan(trip: TripDetail, entry: TripEntry): { start: string; end: string } | null {
+  const a = dayNumber(entry.date);
+  if (a === null) return null;
+  if (entry.endDate && (dayNumber(entry.endDate) ?? a) >= a) return { start: entry.date, end: entry.endDate };
+  const i = trip.entries.findIndex((e) => e.id === entry.id);
+  const next = i >= 0 ? trip.entries.slice(i + 1).find((e) => dayNumber(e.date) !== null) : undefined;
+  const b = next ? dayNumber(next.date)! : a;
+  return { start: entry.date, end: b - a >= 1 && b - a <= 2 ? next!.date : entry.date };
+}
+
 export type EntryDay = { day: number; lastDay: number; totalDays: number };
 
-/** Reisetag(e) eines Eintrags, 1-basiert; `null`, wenn kein Datum bekannt ist. */
+/** Reisetag(e) eines Eintrags (Zeitraum wie `entrySpan`), 1-basiert; `null` ohne Datum. */
 export function entryDay(trip: TripDetail, entry: TripEntry): EntryDay | null {
   const start = dayNumber(tripDateRange(trip).start);
-  const d = dayNumber(entry.date);
-  if (start === null || d === null) return null;
-  const end = dayNumber(entry.endDate) ?? d;
+  const span = entrySpan(trip, entry);
+  if (start === null || !span) return null;
+  const d = dayNumber(span.start)!;
+  const end = dayNumber(span.end) ?? d;
   return { day: d - start + 1, lastDay: end - start + 1, totalDays: tripDayCount(trip) };
 }
 

@@ -143,6 +143,7 @@ describe('Export Ende-zu-Ende', () => {
       cacheDir: path.join(root, 'cache'),
       webDistDir: webDist,
       imageConcurrency: 2,
+      mapDownload: false,
     };
     const reader = new DataRepoReader(config.dataDir);
     const images = new ImageService({ tripsDir: reader.tripsDir, cacheDir: config.cacheDir, concurrency: 2 });

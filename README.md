@@ -4,12 +4,12 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 2 (Durchstich Druck).** Der Server liest das Data-Repo, liefert Bildderivate und
-speichert Buchprojekte. Ein fest vorgegebenes 40-Seiten-Demo-Buch wird über die Druck-Route
-`/print/<bookId>` mit Playwright/Chromium als PDF exportiert, mit pdf-lib zusammengefügt und
-automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
-[`design/mockups/`](design/mockups/README.md) und warten auf Abnahme. Auto-Layout und Editor folgen
-in Phase 3 und 4.
+**Stand: Phase 3 (Auto-Layout).** Der Server liest das Data-Repo, liefert Bildderivate und
+speichert Buchprojekte. `POST /api/books` erzeugt einen vollständigen Buchvorschlag (Titel,
+Reisende, Reise in Zahlen, Karte, Tagesseiten mit Bildmosaiken, Schluss); Export als PDF über die
+Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt mit pdf-lib und automatisch
+geprüft. Die Design-Mockups aus Phase 2b liegen unter [`design/mockups/`](design/mockups/README.md).
+Der Editor folgt in Phase 4.
 
 ## Aufbau
 
@@ -52,6 +52,7 @@ Ohne gesetzte Variablen nutzt der Server `fixtures/data` als Data-Repo, `books/`
 | `pnpm start`         | gebauten Server starten                                          |
 | `pnpm fixtures`      | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)        |
 | `pnpm demo-book`     | Demo-Buch `durchstich40` anlegen (`[tripId] [bookId]`)           |
+| `pnpm auto-book`     | Auto-Layout-Buch anlegen (`<tripId> [bookId] [--no-map]`)        |
 | `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`) |
 | `pnpm contact-sheet` | nur Kontaktbogen `books/<bookId>/exports/kontaktbogen.png`       |
 
@@ -69,28 +70,51 @@ aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives
 
 ## API
 
-| Endpunkt                                            | Zweck                                                          |
-| --------------------------------------------------- | -------------------------------------------------------------- |
-| `GET /api/health`                                   | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar             |
-| `GET /api/trips`                                    | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild         |
-| `GET /api/trips/:tripId`                            | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen      |
-| `GET /api/media/:tripId/:entryId/:name?w=&overlay=` | Bild eines Eintrags; ohne `w` das Original                     |
-| `GET /api/media/:tripId/:name?w=&overlay=`          | Bild auf Trip-Ebene (Titelbild)                                |
-| `GET/POST /api/books`                               | Bücher listen / aus `{ tripId, formatId? … }` anlegen          |
-| `GET/PUT/DELETE /api/books/:id`                     | ganzes `book.json`; DELETE verschiebt nach `.trash/`           |
-| `GET/POST /api/books/:id/backups`                   | Sicherungen listen / anlegen (die letzten zehn)                |
-| `POST /api/books/:id/backups/:file/restore`         | Sicherung wiederherstellen                                     |
-| `GET /api/emoji/:hex.png?bg=`                       | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                |
-| `POST /api/books/:id/export`                        | Export-Job starten (`{ contactSheet? }`), Antwort 202          |
-| `GET /api/jobs/:id`                                 | Job-Status, Fortschritt, Ergebnis der PDF-Prüfung              |
-| `GET /api/books/:id/exports/:file`                  | `innenteil.pdf`, `innenteil.pruefung.json`, `kontaktbogen.png` |
-| `GET /print/:bookId?from=&to=[&view=sheet]`         | Druckansicht (SPA) in echten mm; `view=sheet` Kontaktbogen     |
+| Endpunkt                                               | Zweck                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `GET /api/health`                                      | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar                  |
+| `GET /api/trips`                                       | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild              |
+| `GET /api/trips/:tripId`                               | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen           |
+| `GET /api/media/:tripId/:entryId/:name?w=&overlay=`    | Bild eines Eintrags; ohne `w` das Original                          |
+| `GET /api/media/:tripId/:name?w=&overlay=`             | Bild auf Trip-Ebene (Titelbild)                                     |
+| `GET/POST /api/books`                                  | Bücher listen / aus `{ tripId, formatId? … }` mit Vorschlag anlegen |
+| `POST /api/books/:id/regenerate`                       | neu generieren (sichert vorher, verwirft alle Anpassungen)          |
+| `POST /api/books/:id/entries/:entryId/layout`          | EntryState-Änderung anwenden und nur diesen Eintrag neu setzen      |
+| `GET /api/books/:id/pages/:pageId/alternatives`        | Rangliste alternativer Mosaike einer Bildseite                      |
+| `POST /api/books/:id/pages/:pageId/alternatives/:rank` | Alternative übernehmen (Seite wird `manual`)                        |
+| `GET /api/books/:id/assets/:file`                      | Buch-Assets (Karten-SVG, Profilbilder)                              |
+| `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                |
+| `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                     |
+| `POST /api/books/:id/backups/:file/restore`            | Sicherung wiederherstellen                                          |
+| `GET /api/emoji/:hex.png?bg=`                          | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                     |
+| `POST /api/books/:id/export`                           | Export-Job starten (`{ contactSheet? }`), Antwort 202               |
+| `GET /api/jobs/:id`                                    | Job-Status, Fortschritt, Ergebnis der PDF-Prüfung                   |
+| `GET /api/books/:id/exports/:file`                     | `innenteil.pdf`, `innenteil.pruefung.json`, `kontaktbogen.png`      |
+| `GET /print/:bookId?from=&to=[&view=sheet]`            | Druckansicht (SPA) in echten mm; `view=sheet` Kontaktbogen          |
 
 Derivate werden auf feste Breiten (160–2560 px) aufgerundet, als JPEG unter `CACHE_DIR/derivatives/`
 abgelegt und mit ETag ausgeliefert. `IMAGE_CONCURRENCY` (Standard 2) begrenzt gleichzeitige
 Bildjobs. `?print=1` liefert für den Druck JPEG-Originale unverändert und andere Formate als JPEG
 in voller Breite. Einzelheiten und Entscheidungen: PLAN.md, Abschnitt 12, „Notizen aus Phase 1“
 und „Notizen aus Phase 2“.
+
+### Auto-Layout und Editor-Schnittstelle (Phase 3)
+
+Der Vorschlag ist deterministisch und entsteht in `@tvb/core` (PLAN.md §5, Notizen in §12). Der
+Editor (Phase 4) arbeitet entweder über die Endpunkte oben oder direkt mit den Core-Funktionen:
+
+- `layoutBook(book, trip, { assets, measure })` – ganzes Buch setzen; `regenerateBook(…)` setzt
+  vorher Einträge, Medien und Seiten zurück.
+- `relayoutEntry(book, trip, entryId, opts)` – nach Änderung an `book.entries[entryId]`
+  (`included`, `weight`, `heroMedia`, `excludedMedia`, Texte) nur diesen Eintrag neu setzen;
+  Füllseiten werden angepasst, andere Seiten behalten ihre IDs.
+- `pageAlternatives(book, trip, pageId, { limit })` → `PageAlternative[]` (`rank`, `score`,
+  `frames`, `worstDpi`); `applyAlternative(book, pageId, alt)` übernimmt eine davon.
+- Body von `…/entries/:entryId/layout` ist ein Teil-`EntryState`, z. B.
+  `{ "weight": "generous", "heroMedia": "IMG_1.jpg", "excludedMedia": ["IMG_7.jpg"] }`.
+
+Profilbilder für die Reisende-Seite: `trips/<id>/travelers/<name-kürzel>.jpg` im Data-Repo.
+`MAP_DOWNLOAD=0` verhindert das Laden von Natural Earth (dann ohne Karte, falls nicht im Cache).
 
 ## Druck und Export (Phase 2)
 
