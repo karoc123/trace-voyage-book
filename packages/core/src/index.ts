@@ -21,3 +21,4 @@ export * from './textMeasure.ts';
 export * from './autoBook.ts';
 export * from './pageOps.ts';
 export * from './cover.ts';
+export * from './preflight.ts';

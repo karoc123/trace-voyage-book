@@ -178,6 +178,11 @@ type Ctx = {
   page: { w: number; h: number };
   measure: TextMeasure;
   assets: AutoBookAssets;
+  /**
+   * Bilder, die schon groß auf einer Kapitel- oder der Schlussseite stehen (Phase 7): Sie fehlen
+   * auf den Eintragsseiten, solange der Eintrag noch andere Bilder hat – so wiederholt sich nichts.
+   */
+  reserved: ReadonlySet<string>;
 };
 
 function makeCtx(book: Book, trip: TripDetail, opts: LayoutOptions): Ctx {
@@ -189,6 +194,7 @@ function makeCtx(book: Book, trip: TripDetail, opts: LayoutOptions): Ctx {
     page: pageSizeMm(format),
     measure: opts.measure ?? estimateMeasure,
     assets: opts.assets ?? {},
+    reserved: new Set(),
   };
 }
 
@@ -268,6 +274,7 @@ function insetSingle(ctx: Ctx, img: Img): { rect: RectMm; score: number } {
 }
 
 const COUNT_PENALTY: Record<number, number> = { 1: 0.35, 2: 0.08, 3: 0, 4: 0, 5: 0.08, 6: 0.22 };
+const INSET_PENALTY = 1.2;
 
 /** Eine Variante für eine Bildgruppe; Rahmen in Koordinaten einer rechten Seite. */
 export type GroupLayout = {
@@ -322,7 +329,8 @@ function rankGroup(
     const alt = insetSingle(ctx, img);
     results.push({
       frames: [alt.rect],
-      score: alt.score + COUNT_PENALTY[1]!,
+      // Eingerückte Einzelbilder wirken schwach (klein, viel Weißraum): nur wenn nichts anderes geht.
+      score: alt.score + COUNT_PENALTY[1]! + INSET_PENALTY,
       signature: 'inset',
       inset: true,
       worstDpi: coverDpi(img, alt.rect),
@@ -342,6 +350,8 @@ type EntryPlan = {
   opener: OpenerPlan;
   /** Feste Seiten des Eintrags: Auftakt + Textseiten. */
   basePages: number;
+  /** Bilder, die auf einer Kapitel- oder der Schlussseite stehen statt auf den Eintragsseiten. */
+  held: number;
   /** Layout je Anzahl Bildseiten. */
   options: Map<number, EntryLayout>;
 };
@@ -352,7 +362,7 @@ type EntryPlan = {
  */
 function layoutEntry(
   ctx: Ctx,
-  plan: Omit<EntryPlan, 'options' | 'basePages'>,
+  plan: Omit<EntryPlan, 'options' | 'basePages' | 'held'>,
   photoPages: number,
   cache: Map<string, number>,
 ) {
@@ -445,7 +455,10 @@ export function entryImages(
 function planEntry(ctx: Ctx, entry: TripEntry): EntryPlan | null {
   const state = ctx.book.entries[entry.id] ?? DEFAULT_STATE;
   if (!state.included) return null;
-  const images: Img[] = entryImages(ctx.book, entry);
+  const all: Img[] = entryImages(ctx.book, entry);
+  const free = all.filter((img) => !ctx.reserved.has(img.key));
+  const images: Img[] = free.length > 0 ? free : all;
+  if (images.length > 0 && !images.some((img) => img.hero)) images[0] = { ...images[0]!, hero: true };
   const blocks = entryTextBlocks(ctx.book, entry);
   const opener = planOpener(ctx, blocks);
   const base = { entry, state, images, blocks, opener };
@@ -460,7 +473,7 @@ function planEntry(ctx: Ctx, entry: TripEntry): EntryPlan | null {
     const l = layoutEntry(ctx, base, p, cache);
     if (l) options.set(p, l);
   }
-  return { ...base, basePages: opener.parts, options };
+  return { ...base, basePages: opener.parts, held: all.length - images.length, options };
 }
 
 /** Natürliche Seitenzahl eines Eintrags (Richtwert des Gewichts). */
@@ -615,13 +628,19 @@ function pickTitleImage(images: Img[], format: FormatPreset): Img | undefined {
     ?.img;
 }
 
-/** Bild für die Schlussseite: Hauptbild des letzten Eintrags, das im Querstreifen gut aussieht. */
-function pickClosingImage(ctx: Ctx, plans: EntryPlan[], exclude: string | undefined): Img | undefined {
+/**
+ * Bild für die Schlussseite: ein Bild der letzten Einträge, das im Querstreifen gut aussieht –
+ * lieber das letzte Bild als das Hauptbild (das steht groß auf dem Tagesauftakt). Das Bild wird
+ * danach auf den Eintragsseiten ausgelassen (`Ctx.reserved`), wenn der Eintrag weitere Bilder hat.
+ */
+function pickClosingImage(ctx: Ctx, perEntry: Img[][], avoid: ReadonlySet<string>): Img | undefined {
   const f = closingImageRect(ctx);
-  const candidates = [...plans].reverse().flatMap((p) => p.images.filter((i) => i.hero || i === p.images.at(-1)));
+  const candidates = [...perEntry]
+    .reverse()
+    .flatMap((images) => images.filter((i) => (i.hero || i === images.at(-1)) && images.length > 1));
   return candidates
-    .filter((i) => i.key !== exclude && coverDpi(i, f) >= ctx.format.dpiWarn)
-    .map((img, rank) => ({ img, s: cropLoss(img, f) + rank * 0.05 }))
+    .filter((i) => !avoid.has(i.key) && coverDpi(i, f) >= ctx.format.dpiWarn)
+    .map((img, rank) => ({ img, s: cropLoss(img, f) + rank * 0.05 + (img.hero ? 0.3 : 0) }))
     .sort((a, b) => a.s - b.s)[0]?.img;
 }
 
@@ -652,8 +671,8 @@ function pickChapterImage(ctx: Ctx, chapter: Chapter, avoid: Set<string>): Img |
     .sort((a, b) => a.s - b.s)[0]?.img;
 }
 
-function chapterPage(ctx: Ctx, chapter: Chapter, avoid: Set<string>): Omit<Page, 'id' | 'manual'> {
-  const img = pickChapterImage(ctx, chapter, avoid);
+function chapterPage(ctx: Ctx, chapter: Chapter, avoid: Set<string>, picked?: Img): Omit<Page, 'id' | 'manual'> {
+  const img = picked ?? pickChapterImage(ctx, chapter, avoid);
   if (img) avoid.add(img.key);
   return withChapterMap(ctx, {
     kind: 'chapter',
@@ -683,10 +702,9 @@ export type AutoBookReport = {
 
 type Skeleton = { front: number; hasMap: boolean };
 
-function frontPages(ctx: Ctx, b: Builder, plans: EntryPlan[]): Skeleton {
+function frontPages(ctx: Ctx, b: Builder, all: Img[]): Skeleton {
   const { book, trip, format, page } = ctx;
   // Titel
-  const all = plans.flatMap((p) => p.images);
   const titleKey = trip.titleImage ? tripMediaKey(trip.titleImage.name) : pickTitleImage(all, format)?.key;
   const titleImageH = Math.round(page.h * 0.66);
   newPage(b, {
@@ -733,9 +751,7 @@ function fillerPages(ctx: Ctx, b: Builder, plans: EntryPlan[], count: number): v
   }
 }
 
-function closingPage(ctx: Ctx, b: Builder, plans: EntryPlan[]): void {
-  const titleSlot = b.pages[0]?.slots.image;
-  const img = pickClosingImage(ctx, plans, titleSlot?.type === 'image' ? titleSlot.media : undefined);
+function closingPage(ctx: Ctx, b: Builder, img: Img | undefined): void {
   newPage(b, {
     kind: 'closing',
     layoutId: 'auto-closing',
@@ -762,11 +778,29 @@ export function layoutBook(
   trip: TripDetail,
   opts: LayoutOptions = {},
 ): { book: Book; report: AutoBookReport } {
-  const ctx = makeCtx(book, trip, opts);
-  const plans = trip.entries.map((e) => planEntry(ctx, e)).filter((p): p is EntryPlan => p !== null);
+  const base = makeCtx(book, trip, opts);
+  const included = trip.entries.filter((e) => (book.entries[e.id] ?? DEFAULT_STATE).included);
+  const allImages = included.map((e) => entryImages(book, e));
   const b: Builder = { pages: [], signatures: [] };
-  const { front } = frontPages(ctx, b, plans);
+  const { front } = frontPages(base, b, allImages.flat());
   const chapters = bookChapters(book, trip);
+  // Kapitel- und Schlussbilder vorab wählen und auf den Eintragsseiten auslassen (Phase 7).
+  const avoid = new Set<string>();
+  const title = b.pages[0]?.slots.image;
+  if (title?.type === 'image') avoid.add(title.media);
+  const chapterImages = new Map<string, Img>();
+  for (const c of chapters) {
+    const img = pickChapterImage(base, c, avoid);
+    if (img) {
+      chapterImages.set(c.key, img);
+      avoid.add(img.key);
+    }
+  }
+  const closingImg = pickClosingImage(base, allImages, avoid);
+  const reserved = new Set([...chapterImages.values()].map((i) => i.key));
+  if (closingImg) reserved.add(closingImg.key);
+  const ctx: Ctx = { ...base, reserved };
+  const plans = trip.entries.map((e) => planEntry(ctx, e)).filter((p): p is EntryPlan => p !== null);
 
   // Seitenbudget
   const fixed = front + 1 + chapters.length;
@@ -816,19 +850,16 @@ export function layoutBook(
 
   let placedImages = 0;
   const perEntry: AutoBookReport['perEntry'] = [];
-  const avoid = new Set<string>();
-  const title = b.pages[0]?.slots.image;
-  if (title?.type === 'image') avoid.add(title.media);
   plans.forEach((plan, e) => {
     const chapter = chapters.find((c) => c.entryIds[0] === plan.entry.id);
-    if (chapter) newPage(b, chapterPage(ctx, chapter, avoid));
+    if (chapter) newPage(b, chapterPage(ctx, chapter, avoid, chapterImages.get(chapter.key)));
     const start = b.pages.length;
-    placedImages += buildEntryPages(ctx, b, plan, chosen[e]!);
+    placedImages += buildEntryPages(ctx, b, plan, chosen[e]!) + plan.held;
     perEntry.push({ entryId: plan.entry.id, pages: b.pages.length - start, images: plan.images.length });
   });
   const fill = Math.max(0, targetPageCount(ctx.format, b.pages.length + 1) - b.pages.length - 1);
   fillerPages(ctx, b, plans, fill);
-  closingPage(ctx, b, plans);
+  closingPage(ctx, b, closingImg);
 
   const pages = finish(b);
   return {
@@ -892,7 +923,12 @@ export function regenerateBook(
  * chronologischen Stelle eingefügt.
  */
 export function relayoutEntry(book: Book, trip: TripDetail, entryId: string, opts: LayoutOptions = {}): Book {
-  const ctx = makeCtx(book, trip, opts);
+  const reserved = new Set<string>();
+  for (const p of book.pages) {
+    const img = p.slots.image;
+    if ((p.kind === 'chapter' || p.kind === 'closing') && img?.type === 'image') reserved.add(img.media);
+  }
+  const ctx: Ctx = { ...makeCtx(book, trip, opts), reserved };
   const entry = trip.entries.find((e) => e.id === entryId);
   if (!entry) throw new Error(`Eintrag ${entryId} nicht im Trip`);
   const old = book.pages;

@@ -214,7 +214,11 @@ export function SaveBanner() {
 // Wann ein Toast zuerst zu sehen war – die Anzeigedauer läuft über Ansichtswechsel weiter.
 const toastShownAt = new Map<number, number>();
 
-export function Toast() {
+/**
+ * Hinweis mit „Rückgängig“. `over`: liegt über dem Bedienfeld statt darüber, damit er im
+ * Seiteneditor nicht den unteren Seitenrand verdeckt (Phase 7).
+ */
+export function Toast({ over = false }: { over?: boolean } = {}) {
   const toast = useEditor((s) => s.toast);
   const dismiss = useEditor((s) => s.dismissToast);
   const undo = useEditor((s) => s.undo);
@@ -228,7 +232,7 @@ export function Toast() {
   }, [toast, dismiss]);
   if (!toast) return null;
   return (
-    <div className="toast" role="status" data-testid="toast">
+    <div className={over ? 'toast over' : 'toast'} role="status" data-testid="toast">
       <span className="grow">{toast.text}</span>
       {toast.undo && (
         <button className="undo" onClick={undo}>

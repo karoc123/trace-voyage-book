@@ -17,21 +17,40 @@ import { createLimiter, type Limiter } from '../limit.ts';
 
 /** Feste Derivat-Breiten; angefragte Breiten werden auf die nächstgrößere aufgerundet. */
 export const DERIVATIVE_WIDTHS = [160, 320, 640, 1280, 1920, 2560] as const;
-export const OVERLAYS = ['bottom-dark'] as const;
+/**
+ * `bottom-dark`: Verlauf nach unten dunkel (Textlesbarkeit auf Bildern).
+ * `blur-band`: senkrecht gespiegelt, stark verwischt und abgedunkelt – Fortsetzung eines Fotos als
+ * Hintergrund für Text (Cover-Vorderseite). Wird in geringer Auflösung gerechnet.
+ */
+export const OVERLAYS = ['bottom-dark', 'blur-band'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
 /** Erhöhen, wenn sich die Derivat-Erzeugung ändert (macht alte Cache-Einträge ungültig). */
 const DERIVATIVE_VERSION = 1;
-const META_CACHE_VERSION = 1;
+const META_CACHE_VERSION = 2;
+/** Version je Overlay (geht nur ab 2 in den Cache-Schlüssel ein, damit alte Derivate gültig bleiben). */
+const OVERLAY_VERSION: Record<Overlay, number> = { 'bottom-dark': 1, 'blur-band': 2 };
+/** Größte Breite für `blur-band` – die Unschärfe braucht keine Druckauflösung. */
+const BLUR_BAND_MAX_WIDTH = 1000;
 const JPEG_QUALITY = 82;
 
-export type ImageInfo = { width: number; height: number; focal: FocalPoint };
+/**
+ * `luma`: mittlere Helligkeit 0–1, `contrast`: Standardabweichung der Helligkeit 0–1 (Schärfe- und
+ * Motivhinweis für den Titelbild-Vorschlag).
+ */
+export type ImageInfo = { width: number; height: number; focal: FocalPoint; luma?: number; contrast?: number };
 
 type CachedInfo = ImageInfo & { size: number; mtimeMs: number };
 type TripMetaCache = { version: number; images: Record<string, CachedInfo> };
 
 export function snapWidth(requested: number): number {
   return DERIVATIVE_WIDTHS.find((w) => w >= requested) ?? DERIVATIVE_WIDTHS[DERIVATIVE_WIDTHS.length - 1]!;
+}
+
+function overlayKey(overlay: Overlay | undefined): string {
+  if (!overlay) return '';
+  const v = OVERLAY_VERSION[overlay];
+  return v > 1 ? `${overlay}@${v}` : overlay;
 }
 
 function round4(n: number): number {
@@ -45,7 +64,23 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
  * ein schmaler senkrechter und ein flacher waagerechter Ausschnitt „aufmerksamkeitsbasiert“
  * platziert; deren Lage ergibt x und y.
  */
-async function detectFocal(file: string): Promise<{ width: number; height: number; focal: FocalPoint }> {
+function lumaStats(data: Buffer, channels: number): { luma: number; contrast: number } {
+  let sum = 0;
+  let sq = 0;
+  const n = Math.floor(data.length / channels);
+  for (let i = 0; i < n; i++) {
+    const o = i * channels;
+    const y =
+      channels >= 3 ? (0.2126 * data[o]! + 0.7152 * data[o + 1]! + 0.0722 * data[o + 2]!) / 255 : data[o]! / 255;
+    sum += y;
+    sq += y * y;
+  }
+  const mean = n > 0 ? sum / n : 0;
+  const variance = n > 0 ? Math.max(0, sq / n - mean * mean) : 0;
+  return { luma: round4(mean), contrast: round4(Math.sqrt(variance)) };
+}
+
+async function detectFocal(file: string): Promise<Required<ImageInfo>> {
   const meta = await sharp(file).metadata();
   const width = meta.autoOrient.width;
   const height = meta.autoOrient.height;
@@ -72,6 +107,7 @@ async function detectFocal(file: string): Promise<{ width: number; height: numbe
   return {
     width,
     height,
+    ...lumaStats(data, info.channels),
     focal: {
       x: round4(clamp01((left + Math.min(strip, info.width) / 2) / info.width)),
       y: round4(clamp01((top + Math.min(strip, info.height) / 2) / info.height)),
@@ -176,7 +212,13 @@ export class ImageService {
     const cache = await this.loadMetaCache(tripId);
     const hit = cache.images[relPath];
     if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) {
-      return { width: hit.width, height: hit.height, focal: hit.focal };
+      return {
+        width: hit.width,
+        height: hit.height,
+        focal: hit.focal,
+        ...(hit.luma !== undefined ? { luma: hit.luma } : {}),
+        ...(hit.contrast !== undefined ? { contrast: hit.contrast } : {}),
+      };
     }
     return this.dedupe(`info:${file}:${st.size}:${st.mtimeMs}`, async () => {
       try {
@@ -235,9 +277,10 @@ export class ImageService {
       if (keepOriginal) return { kind: 'original', file, etag: originalEtag };
       width = info.width;
     }
+    if (opts.overlay === 'blur-band') width = Math.min(width, BLUR_BAND_MAX_WIDTH);
 
     const key = createHash('sha1')
-      .update([DERIVATIVE_VERSION, tripId, relPath, st.size, st.mtimeMs, width, opts.overlay ?? ''].join('|'))
+      .update([DERIVATIVE_VERSION, tripId, relPath, st.size, st.mtimeMs, width, overlayKey(opts.overlay)].join('|'))
       .digest('hex');
     const out = path.join(this.opts.cacheDir, 'derivatives', tripId, key.slice(0, 2), `${key}.jpg`);
     const result: Derivative = { kind: 'derivative', file: out, etag: `"d-${key.slice(0, 20)}"` };
@@ -258,6 +301,15 @@ export class ImageService {
           pipeline = sharp(data, {
             raw: { width: rawInfo.width, height: rawInfo.height, channels: rawInfo.channels },
           }).composite([{ input: bottomDarkSvg(rawInfo.width, rawInfo.height) }]);
+        } else if (opts.overlay === 'blur-band') {
+          // Eigene Stufe, damit flip/blur auf dem verkleinerten Bild laufen.
+          const { data, info: rawInfo } = await pipeline.raw().toBuffer({ resolveWithObject: true });
+          pipeline = sharp(data, {
+            raw: { width: rawInfo.width, height: rawInfo.height, channels: rawInfo.channels },
+          })
+            .flip()
+            .blur(Math.max(1, rawInfo.width / 22))
+            .modulate({ brightness: 0.48, saturation: 0.75 });
         }
         const buffer = await pipeline.removeAlpha().jpeg({ quality: JPEG_QUALITY }).toBuffer();
         await writeAtomic(out, buffer);

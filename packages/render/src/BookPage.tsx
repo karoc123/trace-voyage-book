@@ -38,7 +38,7 @@ export type RenderMode = 'print' | 'screen';
 
 export type ImageRequest = {
   /** Abdunklung unten (Titelseite), wird vom Server ins JPEG eingerechnet. */
-  overlay?: 'bottom-dark';
+  overlay?: 'bottom-dark' | 'blur-band';
   /** Dargestellte Breite in mm; der Aufrufer wählt daraus eine Derivat-Stufe (Bildschirm). */
   displayWidthMm: number;
 };

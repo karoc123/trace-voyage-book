@@ -269,7 +269,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
         </div>
       )}
       <div className="dock">
-        <Toast />
+        <Toast over />
         {crop && cropGeom ? (
           <CropPanel book={book} pageId={page.id} geom={cropGeom} onDone={() => setCropSlot(null)} />
         ) : (

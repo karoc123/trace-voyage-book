@@ -86,7 +86,7 @@ describe('Covermaße', () => {
     expect(g.front.x).toBe(237);
     // Barcode-Zone wie im Mockup 01: unten links auf der Rückseite, 12 mm vom Rand
     expect(g.barcode).toEqual({ x: 30, y: 176, w: 50, h: 35 });
-    expect(g.bandTop).toBe(141);
+    expect(g.bandTop).toBeCloseTo(145.1, 5);
     expect(intersects(g.barcode, g.spine)).toBe(false);
   });
 
@@ -106,15 +106,29 @@ describe('Covermaße', () => {
 });
 
 describe('Cover-Vorschlag', () => {
-  it('wählt ein Querformat als Titelbild, fünf andere Bilder für den Streifen und Kennzahlen', () => {
+  it('nimmt für den Streifen kein sehr dunkles Hauptbild, wenn der Eintrag Besseres hat', () => {
+    const dark: TripDetail = {
+      ...trip,
+      entries: trip.entries.map((e) => ({
+        ...e,
+        media: e.media.map((m, k) => ({ ...m, luma: k === 0 ? 0.05 : 0.5, contrast: 0.25 })),
+      })),
+    };
+    const plan = resolveCover(buildAutoBook({ id: 'coverbuch2', trip: dark }).book, dark);
+    expect(plan.thumbs.length).toBeGreaterThanOrEqual(5);
+    expect(plan.thumbs.filter((k) => k.endsWith('/bild-1.jpg'))).toEqual([]);
+  });
+
+  it('wählt ein Querformat als Titelbild, andere Bilder für den Streifen und Kennzahlen', () => {
     const plan = resolveCover(book(), trip);
     expect(plan.estimated).toBe(true);
     expect(plan.front.media).toBeDefined();
-    expect(plan.thumbs).toHaveLength(5);
+    expect(plan.thumbs.length).toBeGreaterThanOrEqual(5);
     expect(plan.thumbs).not.toContain(plan.front.media);
-    expect(new Set(plan.thumbs).size).toBe(5);
+    expect(new Set(plan.thumbs).size).toBe(plan.thumbs.length);
+    expect(plan.front.strip).toHaveLength(plan.thumbs.length);
     expect(plan.front.dpi).toBeGreaterThan(100);
-    expect(plan.kicker).toBe('Ein Reisebuch · Juni 2031');
+    expect(plan).not.toHaveProperty('kicker');
     expect(plan.travelers).toBe('Erika Muster & Max Beispiel');
     expect(plan.back.stats.map((s) => s.label)).toEqual(['Tage', 'Länder', 'unterwegs']);
     expect(plan.back.stats[2]!.value).toBe('1.234');

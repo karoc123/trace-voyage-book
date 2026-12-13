@@ -1,12 +1,13 @@
 // Umschlag als ein Bogen in echten Millimetern (Mockup 01, Phase 6): Rückseite + Rücken + Vorderseite
 // mit Beschnitt bzw. Einschlag rundum. Dieselbe Komponente zeichnet Editor-Vorschau und Druck.
 //
-// Aufbau: oben Titelbild (vorn) und Karte bzw. Bild (hinten), darunter ein durchgehendes dunkles
-// Band mit Akzentlinie; Rücken dunkel mit gedrehtem Titel. Vorderseite: Kicker, Titel, Reisende,
-// Bildstreifen. Rückseite: Klappentext, Kennzahlen, Barcode-Zone (weiß, frei) unten links.
-// Hilfslinien (Falz, Rücken, Beschnitt, Sperrzone) nur am Bildschirm.
-//
-// Druckregeln wie bei den Seiten: alle Flächen deckend, keine Transparenz.
+// Aufbau vorn (Phase 7, nach dem Vorbild kommerzieller Fotobücher): Titelbild oben, darunter ein
+// geschlossener Bildstreifen und ein Band aus der verwischten, abgedunkelten Fortsetzung desselben
+// Fotos mit Titel und Reisenden. Unschärfe, Spiegelung und Abdunkeln rechnet der Server mit sharp
+// ins Bild (`overlay=blur-band`), im Druck gibt es keine Filter und keine Transparenz.
+// Hinten: Karte bzw. Bild oben, dunkles Band mit Klappentext und Kennzahlen; die Barcode-Zone unten
+// links bleibt frei (nicht weiß gefüllt), am Bildschirm zeigt eine Hilfslinie sie an.
+// Rücken dunkel mit gedrehtem Titel. Hilfslinien (Falz, Rücken, Beschnitt, Sperrzone) nur am Bildschirm.
 
 import type { CSSProperties, ReactNode } from 'react';
 import { fitImage, splitEmoji, type Book, type CoverCrop, type CoverPlan, type RectMm } from '@tvb/core';
@@ -61,6 +62,37 @@ function CoverImage({
   );
 }
 
+/**
+ * Band unter dem Bildstreifen: dasselbe Foto, an der Unterkante des Titelbilds gespiegelt, verwischt
+ * und abgedunkelt (Derivat vom Server). So setzt das Band die Farben des Fotos fort.
+ */
+function BlurBand({ book, plan, ctx }: { book: Book; plan: CoverPlan; ctx: RenderContext }) {
+  const { media, frame, crop, band } = plan.front;
+  const item = media ? ctx.media.get(media) : undefined;
+  if (!media || !item) return <div className="tvb-cover-fill deep" style={rectStyle(band)} />;
+  const focal = book.media[media]?.focal ?? item.focal;
+  const fit = fitImage({ frame, image: item, focal, zoom: crop.zoom, offset: crop.offset });
+  // Spiegelachse: Unterkante des Titelbilds. Das gespiegelte Bild beginnt dort, wo das Original
+  // (unterhalb des sichtbaren Rahmens) endet, gespiegelt nach oben.
+  const axis = frame.y + frame.h;
+  const top = 2 * axis - (frame.y + fit.y + fit.h);
+  return (
+    <div className="tvb-slot" style={rectStyle(band)} data-cover-band="">
+      <img
+        className="tvb-img"
+        src={ctx.imageUrl(media, { displayWidthMm: fit.w, overlay: 'blur-band' })}
+        alt=""
+        style={{
+          left: mm(frame.x + fit.x - band.x),
+          top: mm(top - band.y),
+          width: mm(fit.w),
+          height: mm(fit.h),
+        }}
+      />
+    </div>
+  );
+}
+
 function Runs({ text, ctx }: { text: string; ctx: RenderContext }): ReactNode {
   return splitEmoji(text).map((r, i) =>
     r.type === 'emoji' ? <img key={i} className="tvb-emoji" src={ctx.emojiUrl(r.text)} alt={r.text} /> : r.text,
@@ -81,25 +113,9 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
   const accent = book.theme.accent;
   // Maße des Mockups gelten für 205 mm Deckelbreite; größere Formate skalieren mit.
   const k = g.panel.w / 205;
-  const bottom = g.front.y + g.panel.h - 14 * k;
-  const frontCol: RectMm = {
-    x: g.front.x + 15 * k,
-    y: g.bandTop + 10 * k,
-    w: g.panel.w - 30 * k,
-    h: bottom - (g.bandTop + 10 * k),
-  };
-  const backX = g.barcode.x + g.barcode.w + 10 * k;
-  const backCol: RectMm = {
-    x: backX,
-    y: g.bandTop + 11 * k,
-    w: g.back.x + g.panel.w - 15 * k - backX,
-    h: bottom - (g.bandTop + 11 * k),
-  };
+  const frontCol = plan.front.titleBox;
+  const backCol = plan.back.column;
   const title = titleSize(plan.title, frontCol.w, k);
-  const stripH = 20 * k;
-  const gap = 2 * k;
-  const n = plan.thumbs.length;
-  const thumbW = n > 0 ? (frontCol.w - gap * (n - 1)) / n : 0;
   const spineFont = Math.min(10, (g.spine.w * 0.5) / 0.3528);
   const backBand = plan.back.kind === 'plain' ? 0 : g.bandTop;
 
@@ -115,10 +131,6 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
       <div
         className="tvb-cover-fill deep"
         style={rectStyle({ x: 0, y: backBand, w: g.spine.x, h: g.sheet.h - backBand })}
-      />
-      <div
-        className="tvb-cover-fill deep"
-        style={rectStyle({ x: g.spine.x, y: g.bandTop, w: g.sheet.w - g.spine.x, h: g.sheet.h - g.bandTop })}
       />
       <div className="tvb-cover-fill deep" style={rectStyle({ x: g.spine.x, y: 0, w: g.spine.w, h: g.sheet.h })} />
 
@@ -145,13 +157,27 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
         <CoverImage book={book} ctx={ctx} media={plan.back.media} frame={plan.back.frame} />
       )}
 
-      {/* Vorderseite oben: Titelbild */}
+      {/* Vorderseite: Titelbild, Band (verwischte Fortsetzung), Bildstreifen */}
       <CoverImage book={book} ctx={ctx} media={plan.front.media} frame={plan.front.frame} crop={plan.front.crop} />
+      <BlurBand book={book} plan={plan} ctx={ctx} />
+      {plan.thumbs.map((key, i) => (
+        <CoverImage
+          key={key}
+          book={book}
+          ctx={ctx}
+          media={key}
+          frame={plan.front.strip[i]!}
+          className="tvb-cover-thumb"
+        />
+      ))}
 
-      <div
-        className="tvb-cover-fill"
-        style={{ ...rectStyle({ x: 0, y: g.bandTop, w: g.sheet.w, h: 1.4 * k }), background: accent }}
-      />
+      {/* Akzentlinie hinten (Rückseite und Rücken) */}
+      {backBand > 0 && (
+        <div
+          className="tvb-cover-fill"
+          style={{ ...rectStyle({ x: 0, y: g.bandTop, w: g.front.x, h: 1.4 * k }), background: accent }}
+        />
+      )}
 
       {/* Rücken */}
       {plan.spine.show && (
@@ -163,11 +189,8 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
         </div>
       )}
 
-      {/* Vorderseite: Titelblock und Bildstreifen */}
-      <div className="tvb-cover-col" style={rectStyle(frontCol)} data-cover-content="front">
-        <p className="tvb-kicker" style={{ color: accent, fontSize: `${(6.8 * k).toFixed(2)}pt` }}>
-          {plan.kicker}
-        </p>
+      {/* Vorderseite: Titelblock im Band */}
+      <div className="tvb-cover-col front" style={rectStyle(frontCol)} data-cover-content="front">
         <h1 className={`tvb-cover-title${title.wrap ? ' wrap' : ''}`} style={{ fontSize: `${title.pt.toFixed(2)}pt` }}>
           {plan.title}
         </h1>
@@ -182,24 +205,19 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
           </p>
         )}
       </div>
-      {n > 0 &&
-        plan.thumbs.map((key, i) => (
-          <CoverImage
-            key={key}
-            book={book}
-            ctx={ctx}
-            media={key}
-            frame={{ x: frontCol.x + i * (thumbW + gap), y: bottom - stripH, w: thumbW, h: stripH }}
-            className="tvb-cover-thumb"
-          />
-        ))}
 
       {/* Rückseite: Klappentext, Kennzahlen */}
       <div className="tvb-cover-col back" style={rectStyle(backCol)} data-cover-content="back">
-        {plan.back.text && (
+        {plan.back.text ? (
           <p className="tvb-cover-blurb" style={{ fontSize: `${(10.5 * k).toFixed(2)}pt` }}>
             <Runs text={plan.back.text} ctx={ctx} />
           </p>
+        ) : (
+          plan.back.countries && (
+            <p className="tvb-cover-countries" style={{ fontSize: `${(13 * k).toFixed(2)}pt` }}>
+              {plan.back.countries}
+            </p>
+          )
         )}
         {plan.back.stats.length > 0 && (
           <div className="tvb-cover-stats">
@@ -216,10 +234,8 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
         )}
       </div>
 
-      {/* Barcode-Zone: weiß und frei */}
-      <div className="tvb-cover-barcode" style={rectStyle(g.barcode)} data-cover-barcode="">
-        {mode === 'screen' && guides && <span>Barcode</span>}
-      </div>
+      {/* Barcode-Zone: frei von Inhalt, nicht gefüllt (epubli setzt den Barcode); Prüfung über den Rahmen */}
+      <div className="tvb-cover-barcode" style={rectStyle(g.barcode)} data-cover-barcode="" />
 
       {mode === 'screen' && guides && <CoverGuides plan={plan} />}
     </section>
@@ -240,17 +256,20 @@ function CoverGuides({ plan }: { plan: CoverPlan }) {
       <div className="gl h" style={{ top: mm(g.sheet.h - b) }} />
       <div className="gsafe" style={rectStyle(g.safeBack)} />
       <div className="gsafe" style={rectStyle(g.safeFront)} />
-      <div className="gzone" style={rectStyle(g.barcode)} />
-      <span className="gtag" style={{ left: mm(b + 1), top: mm(b + 1) }}>
-        Beschnitt/Einschlag {f1(b)} mm{est}
-      </span>
-      <span className="gtag" style={{ left: mm(g.back.x + g.panel.w / 2 - 12), top: mm(b + 1) }}>
+      <div className="gzone" style={rectStyle(g.barcode)}>
+        <span className="gtag in">Barcode</span>
+      </div>
+      {/* Beschriftungen ohne Überlappung: oben je Deckel mittig, unten Einschlag links und Rücken mittig */}
+      <span className="gtag c" style={{ left: mm(g.back.x + g.panel.w / 2), top: mm(b + 1) }}>
         Rückseite {f1(g.panel.w)} mm
       </span>
-      <span className="gtag" style={{ left: mm(g.front.x + g.panel.w / 2 - 12), top: mm(b + 1) }}>
+      <span className="gtag c" style={{ left: mm(g.front.x + g.panel.w / 2), top: mm(b + 1) }}>
         Vorderseite {f1(g.panel.w)} mm
       </span>
-      <span className="gtag" style={{ left: mm(g.spine.x + 1), top: mm(g.sheet.h - b + 2) }}>
+      <span className="gtag b" style={{ left: mm(1), top: mm(g.sheet.h - b / 2) }}>
+        Einschlag {f1(b)} mm
+      </span>
+      <span className="gtag c b" style={{ left: mm(g.spine.x + g.spine.w / 2), top: mm(g.sheet.h - b / 2) }}>
         Rücken {f1(g.spine.w)} mm{est}
       </span>
     </div>
@@ -280,6 +299,8 @@ export const COVER_CSS = `
   text-transform: uppercase; color: ${c['on-deep-muted']};
 }
 .tvb-cover-col { position: absolute; display: flex; flex-direction: column; }
+.tvb-cover-col.front { align-items: center; justify-content: center; text-align: center; }
+.tvb-cover-countries { margin: 0; font-weight: 700; line-height: 1.3; color: ${c['on-deep']}; }
 .tvb-cover-title {
   margin: 1.6mm 0 0; font-weight: 800; line-height: 0.95; letter-spacing: -0.03em;
   color: ${c['on-deep']}; white-space: nowrap;
@@ -299,19 +320,23 @@ export const COVER_CSS = `
   font-size: ${THEME_TOKENS.size.kicker}; font-weight: 700; letter-spacing: ${THEME_TOKENS.tracking.kicker};
   text-transform: uppercase; color: ${c['on-deep-muted']};
 }
-.tvb-cover-barcode {
-  position: absolute; background: ${c.paper}; display: flex; align-items: center; justify-content: center;
-  font-size: 7pt; font-weight: 700; color: #00a3e0;
-}
+.tvb-cover-barcode { position: absolute; }
 .tvb-cover-guides { position: absolute; inset: 0; pointer-events: none; }
 .tvb-cover-guides .gl { position: absolute; }
 .tvb-cover-guides .gl.v { top: 0; bottom: 0; border-left: 0.3mm dashed #00a3e0; }
 .tvb-cover-guides .gl.v.fold { border-left-color: #ff00a8; }
 .tvb-cover-guides .gl.h { left: 0; right: 0; border-top: 0.3mm dashed #00a3e0; }
 .tvb-cover-guides .gsafe { position: absolute; border: 0.25mm dotted #8fd3f0; box-sizing: border-box; }
-.tvb-cover-guides .gzone { position: absolute; border: 0.4mm dashed #ff00a8; box-sizing: border-box; }
+.tvb-cover-guides .gzone {
+  position: absolute; border: 0.4mm dashed #ff00a8; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+}
 .tvb-cover-guides .gtag {
   position: absolute; font: 600 6pt ${THEME_TOKENS.font.family}; color: #00a3e0; background: #ffffff;
   padding: 0.3mm 0.8mm; white-space: nowrap;
 }
+.tvb-cover-guides .gtag.c { transform: translateX(-50%); }
+.tvb-cover-guides .gtag.b { transform: translateY(-50%); }
+.tvb-cover-guides .gtag.c.b { transform: translate(-50%, -50%); }
+.tvb-cover-guides .gtag.in { position: static; color: #ff00a8; max-width: 100%; overflow: hidden; text-overflow: clip; }
 `;

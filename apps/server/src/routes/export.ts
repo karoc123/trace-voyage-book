@@ -115,6 +115,13 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportDeps) {
     if (body.data?.part === 'cover') {
       const book = await deps.store.get(id);
       if (!book?.cover.dims) return reply.code(409).send({ error: new CoverDimsMissingError().message });
+      // Maße für eine andere Seitenzahl/ein anderes Papier geholt: Rücken stimmt nicht mehr.
+      const { pages, paper } = book.cover.dims;
+      if ((pages !== undefined && pages !== book.pages.length) || (paper !== undefined && paper !== book.paper)) {
+        return reply.code(409).send({
+          error: `Umschlagmaße gelten für ${pages ?? '?'} Seiten/${paper ?? '?'}, das Buch hat ${book.pages.length} Seiten/${book.paper} – bitte im Coverrechner neu holen.`,
+        });
+      }
       const job = deps.jobs.enqueue('export-cover', id, (ctx) =>
         runCoverExport(deps, id, { onProgress: ctx.progress }),
       );

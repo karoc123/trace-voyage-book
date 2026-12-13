@@ -5,6 +5,10 @@
 // Kapitelkarten des Servers hängen an diesen Schlüsseln. Kapitel ohne eingeschlossene Einträge
 // fallen weg; bleibt nur ein Kapitel übrig, gibt es keine Kapitelseiten (es wäre die Titelseite
 // noch einmal).
+//
+// Phase 7: Kurze Abschnitte (weniger als `MIN_CHAPTER_ENTRIES` Einträge, z. B. ein Transittag durch
+// ein Nachbarland oder der Rest einer angebrochenen Woche) gehen im vorigen Kapitel auf (am Anfang
+// im nächsten). Das geschieht auf allen Einträgen des Trips, die Schlüssel bleiben also stabil.
 
 import type { Book } from './book.ts';
 import { countryNameDe, findCountry } from './countries.ts';
@@ -47,6 +51,33 @@ function slug(s: string): string {
 
 type Group = { key: string; title: string; country?: string; entries: TripEntry[] };
 
+/** Kleinste Zahl Einträge je Kapitel; kürzere Abschnitte werden mit dem Nachbarn zusammengelegt. */
+export const MIN_CHAPTER_ENTRIES = 3;
+
+function mergeShort(groups: Group[]): Group[] {
+  const out = groups.map((g) => ({ ...g, entries: [...g.entries] }));
+  for (;;) {
+    if (out.length < 2) return out;
+    let i = -1;
+    let min = Infinity;
+    out.forEach((g, k) => {
+      if (g.entries.length < MIN_CHAPTER_ENTRIES && g.entries.length < min) {
+        min = g.entries.length;
+        i = k;
+      }
+    });
+    if (i < 0) return out;
+    const short = out[i]!;
+    if (i === 0) {
+      const next = out[1]!;
+      next.entries = [...short.entries, ...next.entries];
+    } else {
+      out[i - 1]!.entries.push(...short.entries);
+    }
+    out.splice(i, 1);
+  }
+}
+
 function countryGroups(trip: TripDetail): Group[] {
   const groups: Group[] = [];
   const seen = new Map<string, number>();
@@ -88,7 +119,7 @@ function weekGroups(trip: TripDetail): Group[] {
 
 /** Alle möglichen Kapitel eines Modus, ohne Rücksicht auf ein- oder ausgeblendete Einträge. */
 export function chapterCandidates(trip: TripDetail, mode: ChapterMode): Chapter[] {
-  const groups = mode === 'country' ? countryGroups(trip) : weekGroups(trip);
+  const groups = mergeShort(mode === 'country' ? countryGroups(trip) : weekGroups(trip));
   return groups.map((g, i) => {
     const spans = g.entries.map((e) => entrySpan(trip, e)).filter((s) => !!s);
     const start = spans[0]?.start;

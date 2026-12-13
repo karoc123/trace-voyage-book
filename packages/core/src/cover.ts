@@ -38,10 +38,12 @@ export const COVER_ESTIMATE = {
 export const SPINE_TEXT_MIN_MM = 6;
 /** Abstand von Inhalt und Barcode-Zone zum Rand der sichtbaren Deckelfläche. */
 export const COVER_SAFE_MM = 12;
-/** Anteil der Deckelhöhe für Bild/Karte oben; darunter liegt das durchgehende dunkle Band. */
-export const COVER_IMAGE_SHARE = 0.6;
-/** Anzahl Bilder im Bildstreifen der Vorderseite. */
-export const COVER_THUMBS = 5;
+/** Anteil der Deckelhöhe für Bild/Karte oben; darunter Bildstreifen und Band (vorn) bzw. dunkles Band (hinten). */
+export const COVER_IMAGE_SHARE = 0.62;
+/** Anzahl Bilder im geschlossenen Bildstreifen der Vorderseite. */
+export const COVER_THUMBS = 10;
+/** Weiße Fuge zwischen und um die Bilder des Streifens (mm, bei 205 mm Deckelbreite). */
+export const COVER_STRIP_GAP_MM = 0.8;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const roundHalf = (n: number) => Math.round(n * 2) / 2;
@@ -91,7 +93,7 @@ export type CoverGeometry = {
   barcode: RectMm;
   safeBack: RectMm;
   safeFront: RectMm;
-  /** Unterkante des Bildbereichs oben (Beginn des dunklen Bandes). */
+  /** Unterkante des Bildbereichs oben (vorn Beginn des Bildstreifens, hinten des dunklen Bandes). */
   bandTop: number;
 };
 
@@ -160,10 +162,15 @@ export type CoverPlan = {
     /** Effektive Auflösung des Titelbilds im Druck. */
     dpi?: number;
     dpiLevel?: DpiLevel;
+    /** Band unter dem Bildstreifen: verwischte, abgedunkelte Fortsetzung des Titelbilds. */
+    band: RectMm;
+    /** Bereich für Titel, Untertitel und Reisende (im Band, zentriert). */
+    titleBox: RectMm;
+    /** Rahmen der Bilder im Bildstreifen (gleich viele wie `thumbs`). */
+    strip: RectMm[];
   };
   title: string;
   subtitle: string;
-  kicker: string;
   travelers: string;
   thumbs: string[];
   spine: { text: string; year: string; show: boolean; minMm: number };
@@ -171,28 +178,17 @@ export type CoverPlan = {
     kind: Cover['back']['kind'];
     media?: string;
     frame: RectMm;
+    /** Klappentext; ohne Reisebeschreibung leer (dann rücken Länder und Kennzahlen nach oben). */
     text: string;
+    /** Länderzeile, wenn kein Klappentext da ist. */
+    countries: string;
+    /** Spalte für Klappentext und Kennzahlen rechts neben der Barcode-Zone. */
+    column: RectMm;
     stats: { value: string; unit?: string; label: string }[];
   };
 };
 
-const MONTH_YEAR = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const NUMBER = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
-
-function monthRange(start?: string, end?: string): string {
-  const d = (iso?: string) =>
-    iso && !Number.isNaN(Date.parse(iso)) ? new Date(`${iso.slice(0, 10)}T00:00:00Z`) : null;
-  const a = d(start);
-  const z = d(end);
-  if (!a) return '';
-  const sa = MONTH_YEAR.format(a);
-  const sz = z ? MONTH_YEAR.format(z) : sa;
-  if (sa === sz) return sa;
-  if (a.getUTCFullYear() === z!.getUTCFullYear()) {
-    return `${new Intl.DateTimeFormat('de-DE', { month: 'long', timeZone: 'UTC' }).format(a)} – ${sz}`;
-  }
-  return `${sa} – ${sz}`;
-}
 
 /** Ohne Emoji und Steuerzeichen (Rücken und Titel als reiner Text). */
 const plain = (s: string) =>
@@ -232,14 +228,82 @@ function heroes(book: Book, trip: TripDetail): (MediaItem & { key: string })[] {
   return out;
 }
 
-/** Titelbild-Vorschlag: Titelbild des Trips, sonst Bild der Titelseite, sonst erstes Hauptbild (quer bevorzugt). */
+/** Rahmen des Titelbilds auf der Vorderseite (für Vorschlag und Plan). */
+function frontFrameOf(g: CoverGeometry): RectMm {
+  return { x: g.frontBleed.x, y: 0, w: g.frontBleed.w, h: g.bandTop };
+}
+
+export type FrontScore = { key: string; score: number; dpi: number; reasons: string[] };
+
+/**
+ * Bewertet ein Bild als Titelbild: quer und passend zum Bildrahmen, hoch aufgelöst, Motiv (Fokuspunkt)
+ * nicht am Rand, mittlere Helligkeit mit Kontrast. Titelbild des Trips und Hauptbilder bekommen
+ * einen Bonus, sind aber nur ein Kriterium.
+ */
+export function scoreFrontImage(
+  item: MediaItem & { key: string },
+  frame: RectMm,
+  format: FormatPreset,
+  bonus: { tripTitle?: boolean; hero?: boolean } = {},
+): FrontScore {
+  const reasons: string[] = [];
+  let score = 0;
+  const aspect = item.width / item.height;
+  const frameAspect = frame.w / frame.h;
+  // Format: quer und nah am Rahmen (wenig Beschnitt)
+  if (aspect < 1) {
+    score -= 4;
+    reasons.push('hochkant');
+  } else {
+    const loss = 1 - Math.min(aspect, frameAspect) / Math.max(aspect, frameAspect);
+    score += 2 - 4 * loss;
+    reasons.push(`quer (Beschnitt ${Math.round(loss * 100)} %)`);
+  }
+  // Auflösung im Rahmen
+  const fit = fitImage({ frame, image: item, focal: item.focal });
+  const level = dpiLevel(fit.dpi, format);
+  score += level === 'ok' ? Math.min(2, 1 + (fit.dpi - format.dpiWarn) / 150) : level === 'warn' ? -1 : -6;
+  reasons.push(`${Math.round(fit.dpi)} dpi`);
+  // Motiv: Fokuspunkt nicht am Rand (sonst schneidet der Rahmen das Motiv an)
+  const off = Math.max(Math.abs(item.focal.x - 0.5), Math.abs(item.focal.y - 0.5));
+  score -= Math.max(0, off - 0.2) * 5;
+  // Helligkeit und Kontrast (vom Server gemessen, falls vorhanden)
+  if (item.luma !== undefined) {
+    const l = item.luma;
+    if (l < 0.18 || l > 0.85) {
+      score -= 2.5;
+      reasons.push(l < 0.18 ? 'sehr dunkel' : 'sehr hell');
+    } else if (l < 0.28 || l > 0.75) score -= 0.8;
+    else score += 0.8;
+  }
+  if (item.contrast !== undefined) score += Math.min(1, Math.max(-1, (item.contrast - 0.16) * 8));
+  if (bonus.tripTitle) {
+    score += 1.5;
+    reasons.push('Titelbild der Reise');
+  }
+  if (bonus.hero) score += 0.5;
+  return { key: item.key, score, dpi: fit.dpi, reasons };
+}
+
+/** Bewertete Kandidaten fürs Titelbild (bestes zuerst). */
+export function rankFrontImages(book: Book, trip: TripDetail, dims?: CoverDims): FrontScore[] {
+  const format = getFormat(book.formatId);
+  const frame = frontFrameOf(coverGeometry(dims ?? effectiveCoverDims(book).dims, format));
+  const out: FrontScore[] = [];
+  if (trip.titleImage) {
+    const key = tripMediaKey(trip.titleImage.name);
+    out.push(scoreFrontImage({ ...trip.titleImage, key }, frame, format, { tripTitle: true }));
+  }
+  for (const e of trip.entries) {
+    if (!(book.entries[e.id]?.included ?? true)) continue;
+    for (const m of entryImages(book, e)) out.push(scoreFrontImage(m, frame, format, { hero: m.hero }));
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Titelbild-Vorschlag: das am besten bewertete Bild (siehe `scoreFrontImage`). */
 export function suggestFrontMedia(book: Book, trip: TripDetail): string | undefined {
-  if (trip.titleImage) return tripMediaKey(trip.titleImage.name);
-  const titlePage = book.pages.find((p) => p.kind === 'title');
-  const slot = titlePage && Object.values(titlePage.slots).find((s) => s.type === 'image');
-  if (slot?.type === 'image') return slot.media;
-  const list = heroes(book, trip);
-  return (list.find((m) => m.width > m.height) ?? list[0])?.key;
+  return rankFrontImages(book, trip)[0]?.key;
 }
 
 /** Auswahl fürs Titelbild im Editor: Titelbild des Trips, dann alle Bilder der eingeschlossenen Einträge. */
@@ -253,16 +317,49 @@ export function coverImageChoices(book: Book, trip: TripDetail): string[] {
   return out;
 }
 
-/** Gleichmäßig über die Reise verteilte Hauptbilder für den Bildstreifen (ohne das Titelbild). */
+const spread = <T>(list: T[], n: number): T[] =>
+  list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]!);
+
+/** Eignung als kleines Streifenbild: nicht sehr dunkel/hell, etwas Kontrast; Hauptbild leicht bevorzugt. */
+function thumbScore(m: MediaItem & { hero?: boolean }): number {
+  let score = m.hero ? 0.3 : 0;
+  if (m.luma !== undefined) {
+    if (m.luma < 0.2 || m.luma > 0.85) score -= 2;
+    else if (m.luma < 0.3 || m.luma > 0.75) score -= 0.6;
+  }
+  if (m.contrast !== undefined) score += Math.min(0.8, Math.max(-0.8, (m.contrast - 0.16) * 6));
+  return score;
+}
+
+/**
+ * Bilder für den Bildstreifen, gleichmäßig über die Reise verteilt (ohne Titel- und Rückseitenbild):
+ * je Eintrag das am besten geeignete Bild (meist das Hauptbild, aber kein sehr dunkles oder flaues);
+ * reichen die Einträge nicht, kommen weitere gut geeignete Bilder in Buchreihenfolge dazu.
+ */
 export function suggestThumbs(
   book: Book,
   trip: TripDetail,
   exclude: (string | undefined)[],
   n = COVER_THUMBS,
 ): string[] {
-  const list = heroes(book, trip).filter((m) => !exclude.includes(m.key));
-  if (list.length <= n) return list.map((m) => m.key);
-  return Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]!.key);
+  const all: (MediaItem & { key: string; hero?: boolean; score: number })[] = [];
+  const best: string[] = [];
+  for (const e of trip.entries) {
+    if (!(book.entries[e.id]?.included ?? true)) continue;
+    const items = entryImages(book, e)
+      .filter((m) => !exclude.includes(m.key))
+      .map((m) => ({ ...m, score: thumbScore(m) }));
+    if (items.length === 0) continue;
+    all.push(...items);
+    best.push(items.reduce((a, b) => (b.score > a.score ? b : a)).key);
+  }
+  if (best.length >= n) return spread(best, n);
+  const chosen = new Set(best);
+  const rest = all.filter((m) => !chosen.has(m.key));
+  const good = rest.filter((m) => m.score > -1);
+  const pool = good.length >= n - chosen.size ? good : rest;
+  for (const m of spread(pool, n - chosen.size)) chosen.add(m.key);
+  return all.filter((m) => chosen.has(m.key)).map((m) => m.key);
 }
 
 /** Kennzahlen für die Rückseite. */
@@ -294,7 +391,7 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
 
   const frontKey = c.frontMedia && media.has(c.frontMedia) ? c.frontMedia : suggestFrontMedia(book, trip);
   const crop: CoverCrop = c.frontCrop ?? { zoom: 1, offset: { x: 0, y: 0 } };
-  const frontFrame: RectMm = { x: g.frontBleed.x, y: 0, w: g.frontBleed.w, h: g.bandTop };
+  const frontFrame = frontFrameOf(g);
   let dpi: number | undefined;
   const item = frontKey ? media.get(frontKey) : undefined;
   if (item) {
@@ -303,7 +400,6 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
   }
 
   const range = tripDateRange(trip);
-  const when = monthRange(range.start, range.end);
   const year = range.start?.slice(0, 4) ?? '';
   const minMm = c.spineMinMm ?? SPINE_TEXT_MIN_MM;
   const spineText = plain(c.spineText || book.title);
@@ -319,6 +415,42 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       : undefined;
   const thumbs = c.thumbStrip ? suggestThumbs(book, trip, [frontKey, backMedia]) : [];
 
+  // Vorderseite: Bild oben, geschlossener Bildstreifen, Band mit Titel bis unten (Maße für 205 mm Breite)
+  const k = g.panel.w / 205;
+  const gap = COVER_STRIP_GAP_MM * k;
+  const strip: RectMm[] = [];
+  let bandY = g.bandTop;
+  if (thumbs.length > 0) {
+    const n = thumbs.length;
+    const tw = (g.panel.w - gap * (n - 1)) / n;
+    const th = Math.min(tw * 1.08, 26 * k);
+    const y = g.bandTop + gap;
+    thumbs.forEach((_, i) => {
+      const x = g.front.x + i * (tw + gap);
+      // letztes Bild läuft in den äußeren Beschnitt
+      strip.push({ x, y, w: i === n - 1 ? tw + g.bleed : tw, h: th });
+    });
+    bandY = y + th + gap;
+  }
+  const band: RectMm = { x: g.front.x, y: bandY, w: g.sheet.w - g.front.x, h: g.sheet.h - bandY };
+  const padX = 15 * k;
+  const titleBox: RectMm = {
+    x: g.front.x + padX,
+    y: bandY + 6 * k,
+    w: g.panel.w - 2 * padX,
+    h: g.front.y + g.panel.h - 9 * k - (bandY + 6 * k),
+  };
+
+  // Rückseite: Spalte rechts neben der Barcode-Zone
+  const backX = g.barcode.x + g.barcode.w + 10 * k;
+  const column: RectMm = {
+    x: backX,
+    y: g.bandTop + 11 * k,
+    w: g.back.x + g.panel.w - 15 * k - backX,
+    h: g.back.y + g.panel.h - 14 * k - (g.bandTop + 11 * k),
+  };
+  const blurb = c.back.text.trim() || suggestBlurb(trip);
+
   return {
     dims,
     estimated,
@@ -329,10 +461,12 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       crop,
       frame: frontFrame,
       ...(dpi !== undefined ? { dpi, dpiLevel: dpiLevel(dpi, format) } : {}),
+      band,
+      titleBox,
+      strip,
     },
     title: book.title,
     subtitle: book.subtitle,
-    kicker: when ? `Ein Reisebuch · ${when}` : 'Ein Reisebuch',
     travelers: book.travelers.map((t) => t.name).join(' & '),
     thumbs,
     spine: { text: spineText, year, show: !!spineText && dims.spineMm >= minMm, minMm },
@@ -340,7 +474,9 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       kind: backKind,
       ...(backMedia ? { media: backMedia } : {}),
       frame: { x: 0, y: 0, w: g.backBleed.w, h: backKind === 'plain' ? 0 : g.bandTop },
-      text: c.back.text.trim() || suggestBlurb(trip),
+      text: blurb,
+      countries: blurb ? '' : tripCountriesDe(trip).join(' · '),
+      column,
       stats: coverStats(trip),
     },
   };

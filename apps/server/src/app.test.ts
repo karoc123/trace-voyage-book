@@ -295,6 +295,29 @@ describe('API gegen synthetisches Data-Repo', () => {
       title: 'Gerät A',
     });
 
+    // Cover-Export: ohne Maße oder mit Maßen für eine andere Seitenzahl gesperrt (409)
+    const coverExport = () =>
+      app.inject({ method: 'POST', url: `/api/books/${book.id}/export`, payload: { part: 'cover' } });
+    expect((await coverExport()).statusCode).toBe(409);
+    const withDims = await app.inject({ method: 'GET', url: `/api/books/${book.id}` });
+    const dimsBook = withDims.json() as Book;
+    const putDims = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      headers: { 'if-match': String(withDims.headers.etag), prefer: 'return=minimal' },
+      payload: {
+        ...dimsBook,
+        cover: {
+          ...dimsBook.cover,
+          dims: { totalWmm: 450, totalHmm: 241, spineMm: 8, bleedMm: 18, pages: dimsBook.pages.length + 4 },
+        },
+      },
+    });
+    expect(putDims.statusCode).toBe(204);
+    const mismatch = await coverExport();
+    expect(mismatch.statusCode).toBe(409);
+    expect(mismatch.json<{ error: string }>().error).toContain('Coverrechner');
+
     // Neu generieren: Sicherung, alle Anpassungen weg
     const regen = await app.inject({ method: 'POST', url: `/api/books/${book.id}/regenerate` });
     expect(regen.statusCode).toBe(200);

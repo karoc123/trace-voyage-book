@@ -4,7 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { parse } from 'smol-toml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exists, generateFixture, MARKER_FILE, type GenerateResult } from './generate.ts';
+import { exists, generateFixture, MARKER_FILE, scaledEntries, type GenerateResult } from './generate.ts';
 
 const ALLOWED = new Set(['810x1440', '1440x810', '1080x1440']);
 
@@ -114,5 +114,18 @@ describe('Fixture-Generator', () => {
     } finally {
       await rm(foreign, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Lasttest-Einträge', () => {
+  it('leitet 60 Einträge mit je 10 Bildern fortlaufend datiert und eindeutig ab', () => {
+    const entries = scaledEntries(60, 10);
+    expect(entries).toHaveLength(60);
+    expect(entries.reduce((n, e) => n + e.images, 0)).toBe(600);
+    expect(new Set(entries.map((e) => `${e.date}-${e.slug}`)).size).toBe(60);
+    expect(entries.every((e) => !e.draft && e.endDate === undefined)).toBe(true);
+    const dates = entries.map((e) => e.date);
+    expect([...dates].sort()).toEqual(dates);
+    expect(new Set(dates).size).toBe(60);
   });
 });

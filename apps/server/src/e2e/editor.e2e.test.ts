@@ -1,6 +1,7 @@
 // Editor Ende-zu-Ende am Handy (390 × 844, Touch) gegen die synthetischen Fixtures:
 // Buch anlegen → Seite öffnen → Alternative wählen → Bild tauschen → Undo → Export → PDF laden →
-// Cover öffnen → Titel ändern → Maße eintragen → Cover exportieren → Cover-PDF laden.
+// Druckprüfung → Cover öffnen → Titel ändern → Maße eintragen → Cover exportieren → Cover-PDF laden;
+// dasselbe verkürzt für den Bildband.
 // Wird übersprungen, wenn Chromium oder die gebaute SPA fehlen (`pnpm exec playwright install chromium`
 // bzw. `pnpm build`). Mit TVB_SCREENSHOTS=<Ordner> legt der Test Screenshots der Ansichten ab.
 
@@ -162,6 +163,29 @@ describe('Editor am Handy', () => {
       await page.goBack();
       await page.getByTestId('overview').waitFor();
       await page.getByRole('button', { name: 'Exportieren' }).tap();
+
+      // Druckprüfung: listet Befunde, Sprung zur Stelle, Bestätigen entsperrt den Export.
+      const preflight = page.getByTestId('preflight');
+      await preflight.waitFor();
+      await expect.poll(() => preflight.textContent(), { timeout: 20_000 }).not.toMatch(/wird (noch )?gemessen/);
+      await shot(page, '11a-druckpruefung');
+      const items = preflight.getByTestId('preflight-item');
+      const codes = await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-code')));
+      expect(codes, 'frisches Buch: Cover-Maße fehlen').toContain('cover-estimated');
+      expect(codes).not.toContain('page-count');
+      const jump = preflight.getByTestId('preflight-jump').first();
+      if (await jump.count()) {
+        const before = page.url();
+        await jump.tap();
+        await expect.poll(() => page.url()).not.toBe(before);
+        await page.goBack();
+        await preflight.waitFor();
+      }
+      const showAll = preflight.getByRole('button', { name: /^Alle \d+ zeigen$/ });
+      if (await showAll.count()) await showAll.tap();
+      const confirms = preflight.getByTestId('preflight-confirm');
+      for (let i = 0; i < (await confirms.count()); i++) await confirms.nth(i).check();
+      await expect.poll(() => page.getByTestId('export-locked').count()).toBe(0);
       await page.getByTestId('export-start').tap();
       await page.getByTestId('export-job').waitFor();
       await shot(page, '11-export-laeuft');
@@ -232,6 +256,88 @@ describe('Editor am Handy', () => {
       await context.close();
     }
   }, 240_000);
+
+  it('spielt den Bildband durch: anlegen, Seite, Druckprüfung, Export, Cover', async (ctx) => {
+    if (!browser) return ctx.skip();
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const bb = (name: string) => shot(page, `bildband-${name}`);
+    try {
+      await page.goto(`${base}/`);
+      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('new-book').waitFor();
+      await page.getByRole('button', { name: /Bildband/ }).tap();
+      await expect.poll(() => page.getByRole('button', { name: /Bildband/ }).getAttribute('aria-pressed')).toBe('true');
+      await bb('01-neu');
+      await page.getByTestId('create-book').tap();
+      await page.getByTestId('overview').waitFor();
+      await page.locator('.pagebtn').nth(3).waitFor();
+      await page.waitForTimeout(300);
+      await bb('02-uebersicht');
+      const bookUrl = page.url();
+
+      await page.locator('.pagebtn').nth(3).tap();
+      await page.getByTestId('stage').waitFor();
+      await bb('03-seite');
+      await page.goBack();
+      await page.getByTestId('overview').waitFor();
+
+      await page.getByRole('button', { name: 'Exportieren' }).tap();
+      const preflight = page.getByTestId('preflight');
+      await preflight.waitFor();
+      await expect.poll(() => preflight.textContent(), { timeout: 20_000 }).not.toMatch(/wird (noch )?gemessen/);
+      await bb('04-druckpruefung');
+      const codes = await preflight
+        .getByTestId('preflight-item')
+        .evaluateAll((els) => els.map((e) => e.getAttribute('data-code')));
+      expect(codes).not.toContain('page-count');
+      const showAll = preflight.getByRole('button', { name: /^Alle \d+ zeigen$/ });
+      if (await showAll.count()) await showAll.tap();
+      const confirms = preflight.getByTestId('preflight-confirm');
+      for (let i = 0; i < (await confirms.count()); i++) await confirms.nth(i).check();
+      await expect.poll(() => page.getByTestId('export-locked').count()).toBe(0);
+      await page.getByTestId('export-start').tap();
+      const link = page.getByTestId('export-download');
+      await link.waitFor({ timeout: 180_000 });
+      const [download] = await Promise.all([page.waitForEvent('download'), link.tap()]);
+      const bytes = await readFile(await download.path());
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      await bb('05-export-fertig');
+
+      // Cover mit synthetischen Maßen (2 × 300 + Rücken 12 + 2 × 18 Einschlag)
+      await page.goto(`${bookUrl}/cover`);
+      await page.getByTestId('cover-view').waitFor();
+      await page.getByTestId('cover-estimated').waitFor();
+      await page.getByTestId('cover-dims-totalWmm').fill('648');
+      await page.getByTestId('cover-dims-totalHmm').fill('330');
+      await page.getByTestId('cover-dims-spineMm').fill('12');
+      await page.getByTestId('cover-dims-bleedMm').fill('18');
+      await page.getByTestId('cover-dims-apply').tap();
+      await expect.poll(() => page.getByTestId('cover-estimated').count()).toBe(0);
+      await page.getByTestId('cover-preview').scrollIntoViewIfNeeded();
+      await bb('06-cover');
+      await page.locator('.bottomnav').getByText('Export').tap();
+      await page.getByTestId('cover-export-start').tap();
+      const coverLink = page.getByTestId('cover-export-download');
+      await coverLink.waitFor({ timeout: 120_000 });
+      const [coverDownload] = await Promise.all([page.waitForEvent('download'), coverLink.tap()]);
+      const coverBytes = await readFile(await coverDownload.path());
+      expect(coverBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      if (shotDir) {
+        const bookId = decodeURIComponent(bookUrl.split('/books/')[1] ?? '');
+        const sheet = await browser.newPage({ viewport: { width: 2200, height: 1200 } });
+        await sheet.goto(`${base}/print/${encodeURIComponent(bookId)}?view=cover`);
+        await sheet.waitForFunction('document.documentElement.dataset.printState === "ready"');
+        await sheet.locator('.tvb-cover').screenshot({ path: path.join(shotDir, 'bildband-cover.png') });
+        await sheet.close();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 360_000);
 
   it('bleibt bei 160 Seiten bedienbar: Übersicht virtualisiert, Seiten lazy', async (ctx) => {
     if (!browser || !app) return ctx.skip();

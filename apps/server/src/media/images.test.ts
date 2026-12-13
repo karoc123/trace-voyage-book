@@ -146,6 +146,34 @@ describe('ImageService', () => {
     expect(withOverlay.bottom).toBeLessThan(without.bottom - 10);
   });
 
+  it('rechnet das Blur-Band: gespiegelt, verwischt, dunkler, deckend', async () => {
+    const images = new ImageService({ tripsDir, cacheDir, concurrency: 1 });
+    const d = await images.derivative('t1', rel('quer.jpg'), { width: 640, overlay: 'blur-band' });
+    const plain = await images.derivative('t1', rel('quer.jpg'), { width: 640 });
+    const read = async (file: string) => sharp(file).raw().toBuffer({ resolveWithObject: true });
+    const band = await read(d!.file);
+    const orig = await read(plain!.file);
+    expect(band.info.channels).toBe(3);
+    expect(band.info.width).toBe(orig.info.width);
+    const mean = (r: { data: Buffer }) => r.data.reduce((a, b) => a + b, 0) / r.data.length;
+    expect(mean(band)).toBeLessThan(mean(orig) * 0.75);
+    // Kreis (orange, oben rechts bei y=0.3) liegt gespiegelt unten (y≈0.7): dort ist Rot höher.
+    const red = (r: Awaited<ReturnType<typeof read>>, fx: number, fy: number) => {
+      const x = Math.round(fx * r.info.width);
+      const y = Math.round(fy * r.info.height);
+      return r.data[(y * r.info.width + x) * r.info.channels]!;
+    };
+    expect(red(band, 0.8, 0.7)).toBeGreaterThan(red(band, 0.8, 0.3) + 20);
+  });
+
+  it('liefert Helligkeit und Kontrast in der Analyse', async () => {
+    const images = new ImageService({ tripsDir, cacheDir, concurrency: 1 });
+    const quer = await images.info('t1', rel('quer.jpg'));
+    expect(quer!.luma).toBeGreaterThan(0.15);
+    expect(quer!.luma).toBeLessThan(0.5);
+    expect(quer!.contrast).toBeGreaterThan(0.02);
+  });
+
   it('erzeugt gleichzeitig angefragte Derivate nur einmal', async () => {
     const images = new ImageService({ tripsDir, cacheDir: path.join(tmp, 'cache-parallel'), concurrency: 1 });
     const all = await Promise.all(

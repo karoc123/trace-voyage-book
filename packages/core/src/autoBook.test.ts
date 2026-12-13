@@ -112,8 +112,13 @@ describe('buildAutoBook', () => {
     expect(report.fillerPages).toBe(0);
     const { placements, problems } = imagePlacements(book, t);
     expect(problems).toEqual([]);
-    // 49 Eintragsbilder plus Titelbild und Schlussbild (ohne eigenes Trip-Titelbild aus den Einträgen)
-    expect(placements).toHaveLength(51);
+    // 49 Bilder (eines davon nur als Schlussbild) plus Titelbild (ohne eigenes Trip-Titelbild aus den Einträgen)
+    expect(placements).toHaveLength(50);
+    // Das Schlussbild steht nicht noch einmal im Innenteil (Phase 7)
+    const closing = book.pages.at(-1)!.slots.image;
+    expect(closing?.type).toBe('image');
+    const closingKey = closing?.type === 'image' ? closing.media : '';
+    expect(placements.filter((p) => p.media === closingKey)).toHaveLength(1);
     expect(placements.filter((p) => p.level === 'bad')).toEqual([]);
     // Jede Seite hat ein auflösbares Layout, alle Rahmen liegen auf der Seite.
     const size = pageSizeMm(quadrat);

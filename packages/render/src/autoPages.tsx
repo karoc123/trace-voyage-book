@@ -50,6 +50,27 @@ const DAY_MONTH_YEAR = new Intl.DateTimeFormat('de-DE', {
 const toDate = (iso: string | undefined) =>
   iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00Z`) : null;
 
+const WEEKDAY_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'] as const;
+const MONTH_LONG = new Intl.DateTimeFormat('de-DE', { month: 'long', timeZone: 'UTC' });
+
+/**
+ * Tagesspanne mehrtägiger Einträge kompakt: „Mo 2. – Di 3. Juni 2025“, über den Monatswechsel
+ * „Mo 30. Juni – Di 1. Juli 2025“, über den Jahreswechsel mit beiden Jahren.
+ */
+export function formatDayRange(start: string, end: string): string {
+  const a = toDate(start);
+  const b = toDate(end);
+  if (!a) return '';
+  const wd = (d: Date) => WEEKDAY_SHORT[d.getUTCDay()]!;
+  const full = (d: Date) => `${wd(d)} ${d.getUTCDate()}. ${MONTH_LONG.format(d)} ${d.getUTCFullYear()}`;
+  if (!b || b.getTime() === a.getTime()) return full(a);
+  if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${full(a)} – ${full(b)}`;
+  if (a.getUTCMonth() !== b.getUTCMonth()) {
+    return `${wd(a)} ${a.getUTCDate()}. ${MONTH_LONG.format(a)} – ${full(b)}`;
+  }
+  return `${wd(a)} ${a.getUTCDate()}. – ${full(b)}`;
+}
+
 /** „27. März – 3. April 2026“ */
 export function formatDateRange(start?: string, end?: string): string {
   const a = toDate(start);
@@ -193,7 +214,7 @@ export function DayHeader({ book, trip, entry, frame, locatorUrl, renderText }: 
   const end = toDate(span?.end);
   const dateText = date
     ? end && end.getTime() !== date.getTime()
-      ? `${DAY_MONTH.format(date)} – ${LONG_DATE.format(end)}`
+      ? formatDayRange(span!.start, span!.end)
       : LONG_DATE.format(date)
     : '';
   const titleSize = title.length > 44 ? 'xs' : title.length > 26 ? 's' : 'm';
@@ -794,10 +815,9 @@ export function ClosingAuto({
   const text = (
     <>
       <p className="tvb-kicker" style={{ color: book.theme.accent }}>
-        Ende der Reise
+        {formatDateRange(range.start, range.end)}
       </p>
       <h2 className="tvb-closing-title">{book.title}</h2>
-      <p className="tvb-closing-line">{formatDateRange(range.start, range.end)}</p>
       {countries.length > 0 && <p className="tvb-closing-line muted">{countries.join(' – ')}</p>}
       {book.travelers.length > 0 && (
         <p className="tvb-closing-line">{book.travelers.map((tr) => tr.name).join(' & ')}</p>
@@ -880,7 +900,7 @@ export function TravelersPage({
   return (
     <div className="tvb-travelers" style={{ left: mm(left), width: mm(width), top: mm(b + t.h * 0.3) }}>
       <p className="tvb-kicker" style={{ color: book.theme.accent }}>
-        Ein Reisebuch von
+        Unterwegs waren
       </p>
       <div className="tvb-travelers-row">
         {book.travelers.map((tr) => {

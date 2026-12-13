@@ -1,21 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { applyBookOptions, regenerateBook, relayoutEntry } from './autoBook.ts';
 import { BookSchema, createBook, type Book } from './book.ts';
-import { bookChapters, chapterCandidates } from './chapters.ts';
+import { bookChapters, chapterCandidates, MIN_CHAPTER_ENTRIES } from './chapters.ts';
 import { getFormat, pageCountIssues } from './formats.ts';
 import type { TripDetail, TripEntry } from './trip.ts';
 
-// Synthetische Rundreise: 10 Tage, Länder A → B → C → A (A kommt zweimal vor).
-const COUNTRIES = ['Austria', 'Austria', 'Slovenia', 'Croatia', 'Croatia', 'Croatia', 'Croatia', 'Slovenia', 'Austria'];
+// Synthetische Rundreise: 16 Tage, Länder A → B → C → B → A (A und B kommen zweimal vor).
+const COUNTRIES = [
+  ...Array<string>(3).fill('Austria'),
+  ...Array<string>(3).fill('Slovenia'),
+  ...Array<string>(4).fill('Croatia'),
+  ...Array<string>(3).fill('Slovenia'),
+  ...Array<string>(3).fill('Austria'),
+];
+/** Kurze Reise wie im Beispiel: Transittage durch Nachbarländer. */
+const SHORT = ['Austria', 'Austria', 'Slovenia', 'Croatia', 'Croatia', 'Croatia', 'Croatia', 'Slovenia', 'Austria'];
 const quadrat = getFormat('epubli-quadrat-205');
 
-function entry(i: number): TripEntry {
+function entry(i: number, countries = COUNTRIES): TripEntry {
   const date = `2030-07-${String(i + 1).padStart(2, '0')}`;
   return {
     id: `${date}-e${i}`,
     title: `Etappe ${i + 1}`,
     date,
-    country: COUNTRIES[i]!,
+    country: countries[i]!,
     location: { lon: 13 + i * 0.3, lat: 46 - i * 0.2 },
     textMd: '',
     blocks: [{ type: 'paragraph', inlines: [{ text: 'Wort '.repeat(60).trim() + '.' }] }],
@@ -37,7 +45,7 @@ const trip: TripDetail = {
   travelers: ['Erika Muster'],
   countries: ['Austria', 'Slovenia', 'Croatia'],
   startDate: '2030-07-01',
-  endDate: '2030-07-10',
+  endDate: '2030-07-16',
   draft: false,
   stats: { distanceKm: 800 },
   route: null,
@@ -60,22 +68,38 @@ describe('Kapitel', () => {
     expect(cs.map((c) => c.key)).toEqual(['land-at-1', 'land-si-1', 'land-hr-1', 'land-si-2', 'land-at-2']);
     expect(cs.map((c) => c.title)).toEqual(['Österreich', 'Slowenien', 'Kroatien', 'Slowenien', 'Österreich']);
     expect(cs[2]).toMatchObject({
-      start: '2030-07-04',
-      entryIds: [trip.entries[3]!.id, trip.entries[4]!.id, trip.entries[5]!.id, trip.entries[6]!.id],
+      start: '2030-07-07',
+      entryIds: [trip.entries[6]!.id, trip.entries[7]!.id, trip.entries[8]!.id, trip.entries[9]!.id],
     });
   });
 
-  it('bildet Wochenkapitel ab dem ersten Reisetag', () => {
+  it('bildet Wochenkapitel ab dem ersten Reisetag; ein Wochenrest geht in der Vorwoche auf', () => {
     expect(chapterCandidates(trip, 'week').map((c) => [c.key, c.entryIds.length])).toEqual([
       ['woche-1', 7],
-      ['woche-2', 2],
+      ['woche-2', 9],
     ]);
+  });
+
+  it('legt kurze Abschnitte mit dem Nachbarn zusammen (kurze Reise: wenige Kapitel)', () => {
+    const short: TripDetail = { ...trip, entries: SHORT.map((_, i) => entry(i, SHORT)), endDate: '2030-07-09' };
+    const cs = chapterCandidates(short, 'country');
+    // AT AT SI | HR HR HR HR SI AT
+    expect(cs.map((c) => [c.key, c.entryIds.length])).toEqual([
+      ['land-at-1', 3],
+      ['land-hr-1', 6],
+    ]);
+    expect(cs.every((c) => c.entryIds.length >= MIN_CHAPTER_ENTRIES)).toBe(true);
+    // Fünf Tage in einem Land: keine Kapitel
+    const tiny: TripDetail = { ...short, entries: short.entries.slice(3, 8) };
+    const b = createBook({ id: 'kapitel05', trip: tiny });
+    b.options.chapters = 'country';
+    expect(bookChapters(b, tiny)).toEqual([]);
   });
 
   it('lässt Kapitel ohne eingeschlossene Einträge weg und nummeriert neu', () => {
     const b = createBook({ id: 'kapitel02', trip });
     b.options.chapters = 'country';
-    b.entries[trip.entries[2]!.id]!.included = false;
+    for (const i of [3, 4, 5]) b.entries[trip.entries[i]!.id]!.included = false;
     const cs = bookChapters(b, trip);
     expect(cs.map((c) => [c.key, c.number])).toEqual([
       ['land-at-1', 1],
@@ -109,13 +133,21 @@ describe('Kapitel', () => {
     // Kapitelbilder wiederholen sich nicht untereinander
     const media = pages.map((p) => (p.slots.image?.type === 'image' ? p.slots.image.media : ''));
     expect(new Set(media).size).toBe(media.length);
+    // … und tauchen auf den Eintragsseiten nicht noch einmal auf (Phase 7)
+    const entryMedia = out.pages
+      .filter((p) => p.kind === 'entry')
+      .flatMap((p) => Object.values(p.slots).flatMap((s) => (s.type === 'image' ? [s.media] : [])));
+    for (const m of media) expect(entryMedia).not.toContain(m);
   });
 
   it('hält Kapitelseiten beim Ausblenden eines Eintrags aktuell', () => {
     const b = book({ chapters: 'country' });
-    const si = trip.entries[2]!.id;
-    b.entries[si] = { ...b.entries[si]!, included: false };
-    const out = relayoutEntry(b, trip, si);
+    let out = b;
+    for (const i of [3, 4, 5]) {
+      const si = trip.entries[i]!.id;
+      out = { ...out, entries: { ...out.entries, [si]: { ...out.entries[si]!, included: false } } };
+      out = relayoutEntry(out, trip, si);
+    }
     expect(chapterPages(out).map((p) => p.chapter)).toEqual(['land-at-1', 'land-hr-1', 'land-si-2', 'land-at-2']);
     expect(pageCountIssues(quadrat, out.pages.length)).toEqual([]);
   });

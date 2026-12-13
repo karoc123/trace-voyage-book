@@ -21,7 +21,32 @@ export const MARKER_FILE = '.tvb-fixture';
 export type GenerateOptions = {
   outDir: string;
   seed?: number;
+  /**
+   * Lasttest (Phase 7): statt der zwölf Beispiel-Einträge `entries` Einträge mit je `imagesPerEntry`
+   * Bildern, reihum aus den Beispiel-Einträgen abgeleitet (Tag für Tag ab Reisebeginn, ohne Entwürfe).
+   */
+  scale?: { entries: number; imagesPerEntry: number };
 };
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Einträge für den Lasttest: die Beispiel-Einträge reihum, fortlaufend datiert. */
+export function scaledEntries(count: number, imagesPerEntry: number): FixtureEntry[] {
+  const start = Date.parse(`${ENTRIES[0]!.date}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => {
+    // Enddatum, Video und Sonderformate der Vorlage fallen weg.
+    const { endDate: _e, videoAt: _v, formats: _f, ...base } = ENTRIES[i % ENTRIES.length]!;
+    const round = Math.floor(i / ENTRIES.length);
+    return {
+      ...base,
+      slug: round === 0 ? base.slug : `${base.slug}-${round + 1}`,
+      title: round === 0 ? base.title : `${base.title} (${round + 1})`,
+      date: new Date(start + i * DAY_MS).toISOString().slice(0, 10),
+      draft: false,
+      images: imagesPerEntry,
+    };
+  });
+}
 
 export type GenerateResult = {
   tripId: string;
@@ -179,8 +204,8 @@ export async function renderTestImage(opts: {
 
 // --- Route ----------------------------------------------------------------------------------
 
-function routeGeoJson(random: () => number): object {
-  const points = ENTRIES.filter((e) => !e.draft && e.coords).map((e) => e.coords!);
+function routeGeoJson(random: () => number, entries: readonly FixtureEntry[]): object {
+  const points = entries.filter((e) => !e.draft && e.coords).map((e) => e.coords!);
   const features = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i]!;
@@ -231,6 +256,7 @@ export async function generateFixture(opts: GenerateOptions): Promise<GenerateRe
   const random = rng(opts.seed ?? 20250602);
   await prepareOutDir(outDir);
 
+  const entries = opts.scale ? scaledEntries(opts.scale.entries, opts.scale.imagesPerEntry) : ENTRIES;
   const tripDir = path.join(outDir, 'trips', TRIP.id);
   await rm(tripDir, { recursive: true, force: true });
   await mkdir(path.join(tripDir, 'entries'), { recursive: true });
@@ -251,7 +277,7 @@ export async function generateFixture(opts: GenerateOptions): Promise<GenerateRe
       '',
     ].join('\n'),
   );
-  await writeFile(path.join(tripDir, 'route.geojson'), JSON.stringify(routeGeoJson(random)));
+  await writeFile(path.join(tripDir, 'route.geojson'), JSON.stringify(routeGeoJson(random, entries)));
   await writeFile(
     path.join(tripDir, 'cover.jpg'),
     await renderTestImage({ ...RESOLUTIONS.l, label: '00-00', hue: 200, random, format: 'jpg' }),
@@ -260,7 +286,7 @@ export async function generateFixture(opts: GenerateOptions): Promise<GenerateRe
   const result: GenerateResult = { tripId: TRIP.id, tripDir, entries: [], imageCount: 0 };
   let orientationIndex = 0;
 
-  for (const [index, entry] of ENTRIES.entries()) {
+  for (const [index, entry] of entries.entries()) {
     const id = entryId(entry);
     const entryDir = path.join(tripDir, 'entries', id);
     await mkdir(entryDir, { recursive: true });

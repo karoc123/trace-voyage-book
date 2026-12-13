@@ -19,6 +19,10 @@ export const MediaItemSchema = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   focal: FocalPointSchema,
+  /** Mittlere Helligkeit 0–1 (vom Server gemessen, für den Titelbild-Vorschlag). */
+  luma: z.number().min(0).max(1).optional(),
+  /** Kontrast (Standardabweichung der Helligkeit, 0–0,5). */
+  contrast: z.number().min(0).max(1).optional(),
 });
 export type MediaItem = z.infer<typeof MediaItemSchema>;
 

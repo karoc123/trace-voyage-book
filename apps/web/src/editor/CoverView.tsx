@@ -12,6 +12,7 @@ import {
   effectiveCoverDims,
   estimateCoverDims,
   getFormat,
+  rankFrontImages,
   resolveCover,
   SPINE_TEXT_MIN_MM,
   suggestBlurb,
@@ -192,7 +193,7 @@ export function CoverView() {
           />
           <Switch
             label="Bildstreifen"
-            hint="Fünf kleine Bilder unter dem Titel"
+            hint="Rund zehn kleine Bilder als Streifen unter dem Titelbild"
             on={book.cover.thumbStrip}
             onChange={(v) => run(setCover({ thumbStrip: v }, v ? 'Bildstreifen an' : 'Bildstreifen aus'))}
           />
@@ -314,7 +315,8 @@ function DimsCard({ book, plan }: { book: Book; plan: CoverPlan }) {
   const complete = Object.values(parsed).every((v) => Number.isFinite(v)) && parsed.totalWmm > 0 && parsed.totalHmm > 0;
   const issues = complete ? coverDimsIssues(parsed, format) : [];
   const apply = (d: CoverDims) => {
-    run(setCoverDims(d));
+    // Seitenzahl und Papier merken: Der Preflight meldet, wenn sie später nicht mehr passen.
+    run(setCoverDims({ ...d, pages: book.pages.length, paper: book.paper }));
     if (book.cover.back.kind === 'map') {
       refreshCoverMap().catch((err: unknown) =>
         showToast(`Karte nicht erneuert: ${err instanceof Error ? err.message : String(err)}`),
@@ -362,6 +364,15 @@ function DimsCard({ book, plan }: { book: Book; plan: CoverPlan }) {
           {num(estimate.spineMm)} mm, Einschlag {num(estimate.bleedMm)} mm.
           {plan.estimated ? '' : ` Eingetragen: ${num(current.totalWmm)} × ${num(current.totalHmm)} mm.`}
         </p>
+        {book.cover.dims &&
+          ((book.cover.dims.pages !== undefined && book.cover.dims.pages !== book.pages.length) ||
+            (book.cover.dims.paper !== undefined && book.cover.dims.paper !== book.paper)) && (
+            <p className="warnline" data-testid="cover-dims-stale">
+              <Icon name="warn" small /> Die Maße gelten für {book.cover.dims.pages ?? '?'} Seiten
+              {book.cover.dims.paper && book.cover.dims.paper !== book.paper ? ' und ein anderes Papier' : ''} – bitte
+              im Coverrechner neu holen.
+            </p>
+          )}
         {issues.map((i) => (
           <p className="warnline" key={i}>
             <Icon name="warn" small /> {i}
@@ -396,14 +407,20 @@ function ImagePicker({
   selected,
   label,
   onPick,
+  ranked = false,
 }: {
   book: Book;
   selected: string | undefined;
   label: string;
   onPick: (media: string) => void;
+  /** Nach Eignung als Titelbild sortieren (Querformat, Auflösung, Motiv, Helligkeit). */
+  ranked?: boolean;
 }) {
   const trip = useEditor((s) => s.trip)!;
-  const choices = useMemo(() => coverImageChoices(book, trip), [book, trip]);
+  const choices = useMemo(
+    () => (ranked ? rankFrontImages(book, trip).map((r) => r.key) : coverImageChoices(book, trip)),
+    [book, trip, ranked],
+  );
   return (
     <div className="field">
       <span>{label}</span>
@@ -459,7 +476,8 @@ function FrontImage({
       <ImagePicker
         book={book}
         selected={plan.front.media}
-        label="Titelbild"
+        label="Titelbild (beste Vorschläge zuerst)"
+        ranked
         onPick={(m) => {
           run(setFrontMedia(m));
           onPick();

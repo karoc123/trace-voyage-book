@@ -1,15 +1,174 @@
 // Export (PLAN.md 6.6): erst speichern, dann Export-Job starten, Fortschritt pollen, PDF laden.
 // Innenteil und Umschlag sind zwei Dateien mit je eigenem Job; der Umschlag braucht die Maße aus dem
-// Coverrechner. Die ausführliche Druckprüfung (Preflight) folgt in Phase 7 – hier nur ein Platzhalter.
+// Coverrechner. Davor steht der Preflight (Phase 7): alle Befunde mit Sprung zur Stelle; Fehler
+// sperren den Export des betroffenen Teils, „bestätigen“-Befunde bis zur Bestätigung, Warnungen nie.
+// Textüberlauf wird vorab gemessen: alle Seiten unsichtbar mit derselben Komponente wie im Druck.
 
-import { useEffect, useMemo, useState } from 'react';
-import { getFormat, pageCountIssues, resolveCover } from '@tvb/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  blocks,
+  getFormat,
+  preflight,
+  resolveCover,
+  type Book,
+  type PreflightItem,
+  type PreflightTarget,
+} from '@tvb/core';
+import { BookPage, type RenderContext } from '@tvb/render';
 import { api, type ExportJob } from '../api.ts';
 import { navigate, paths } from '../router.tsx';
 import { Icon } from './icons.tsx';
-import { dpiIssues } from './overview.ts';
+import { useScreenContext } from './PageView.tsx';
 import { AppBar, BottomNav, SaveBanner, SaveLabel, Toast } from './Shell.tsx';
 import { editorStore, useEditor } from './useEditor.ts';
+
+/** Bestätigte Befunde je Buch (bleiben beim Wechsel der Ansicht erhalten). */
+const confirmations = new Map<string, Set<string>>();
+
+/** 1×1-Pixel als Bildquelle für die Messung (Bilder beeinflussen den Textumbruch nicht). */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+
+/**
+ * Misst überlaufenden Text vorab: rendert alle Seiten unsichtbar im Druckmodus und prüft `.tvb-text`
+ * wie die Druckseite (`scrollHeight > clientHeight`). Ergebnis: 1-basierte Seitennummern.
+ */
+function TextOverflowProbe({
+  book,
+  ctx,
+  onResult,
+}: {
+  book: Book;
+  ctx: RenderContext;
+  onResult: (pages: number[]) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const format = getFormat(book.formatId);
+  const probeCtx = useMemo<RenderContext>(() => ({ ...ctx, imageUrl: () => BLANK }), [ctx]);
+  useEffect(() => {
+    let stop = false;
+    const t = setTimeout(() => {
+      void document.fonts.ready.then(() => {
+        if (stop || !ref.current) return;
+        const pages = new Set<number>();
+        ref.current.querySelectorAll<HTMLElement>('.tvb-text').forEach((el) => {
+          if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+            const n = Number(el.closest<HTMLElement>('[data-probe-page]')?.dataset.probePage);
+            if (Number.isFinite(n)) pages.add(n);
+          }
+        });
+        onResult([...pages].sort((a, b) => a - b));
+      });
+    }, 250);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [book, onResult]);
+  return (
+    <div className="probe" ref={ref} aria-hidden="true">
+      {book.pages.map((page, i) => (
+        <div key={page.id} data-probe-page={i + 1}>
+          <BookPage book={book} page={page} pageIndex={i} format={format} mode="print" ctx={probeCtx} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const LEVEL_LABEL: Record<PreflightItem['level'], string> = {
+  error: 'Fehler',
+  confirm: 'Bestätigen',
+  warn: 'Hinweis',
+};
+
+function targetPath(book: Book, t: PreflightTarget | undefined): string | null {
+  if (!t) return null;
+  switch (t.kind) {
+    case 'page': {
+      const page = book.pages[t.pageIndex];
+      return page ? paths.page(book.id, page.id) : null;
+    }
+    case 'cover':
+      return paths.cover(book.id);
+    case 'backups':
+      return paths.backups(book.id);
+    case 'overview':
+      return paths.book(book.id);
+  }
+}
+
+/** Liste aller Befunde; `confirm`-Befunde lassen sich bestätigen. */
+function PreflightCard({
+  book,
+  items,
+  measuring,
+  confirmed,
+  onConfirm,
+}: {
+  book: Book;
+  items: PreflightItem[];
+  measuring: boolean;
+  confirmed: ReadonlySet<string>;
+  onConfirm: (id: string, value: boolean) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const errors = items.filter((i) => i.level === 'error').length;
+  const open = items.filter((i) => i.level === 'confirm' && !confirmed.has(i.id)).length;
+  const LIMIT = 8;
+  const shown = all ? items : items.slice(0, LIMIT);
+  return (
+    <div className="card preflight" data-testid="preflight">
+      <h2>Druckprüfung</h2>
+      {items.length === 0 ? (
+        <p className="okline" data-testid="preflight-ok">
+          <Icon name="check" small /> Keine Befunde{measuring ? ' (Textüberlauf wird noch gemessen …)' : '.'}
+        </p>
+      ) : (
+        <p className="meta" data-testid="preflight-summary">
+          {errors > 0 ? `${errors} ${errors === 1 ? 'Fehler sperrt' : 'Fehler sperren'} den Export` : 'Kein Fehler'}
+          {open > 0 ? ` · ${open} zu bestätigen` : ''} · {items.length - errors - open} weitere
+          {measuring ? ' · Textüberlauf wird gemessen …' : ''}
+        </p>
+      )}
+      {items.length > 0 && (
+        <ul className="pflist">
+          {shown.map((item) => {
+            const to = targetPath(book, item.target);
+            return (
+              <li key={item.id} className={`pf ${item.level}`} data-testid="preflight-item" data-code={item.code}>
+                <span className="pflevel">{LEVEL_LABEL[item.level]}</span>
+                <span className="pfmsg">{item.message}</span>
+                <span className="pfact">
+                  {item.level === 'confirm' && (
+                    <label className="pfconfirm">
+                      <input
+                        type="checkbox"
+                        checked={confirmed.has(item.id)}
+                        onChange={(e) => onConfirm(item.id, e.currentTarget.checked)}
+                        data-testid="preflight-confirm"
+                      />{' '}
+                      in Ordnung
+                    </label>
+                  )}
+                  {to && (
+                    <button className="btn ghost small" onClick={() => navigate(to)} data-testid="preflight-jump">
+                      Ansehen
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {items.length > LIMIT && (
+        <button className="btn ghost small" onClick={() => setAll(!all)}>
+          {all ? 'Weniger zeigen' : `Alle ${items.length} zeigen`}
+        </button>
+      )}
+    </div>
+  );
+}
 
 const PHASES: Record<string, string> = {
   render: 'Seiten werden gesetzt',
@@ -102,11 +261,27 @@ function JobProgress({
 
 export function ExportView() {
   const book = useEditor((s) => s.book)!;
+  const trip = useEditor((s) => s.trip)!;
   const media = useEditor((s) => s.media);
   const format = getFormat(book.formatId);
-  const countIssues = pageCountIssues(format, book.pages.length, book.paper);
-  const issues = useMemo(() => dpiIssues(book, media), [book, media]);
-  const bad = issues.filter((i) => i.level === 'bad').length;
+  const ctx = useScreenContext(book.id, trip, media, 1);
+  const [overflow, setOverflow] = useState<{ book: Book; pages: number[] } | null>(null);
+  const onOverflow = useMemo(() => (pages: number[]) => setOverflow({ book, pages }), [book]);
+  const measured = overflow?.book === book ? overflow.pages : undefined;
+  const items = useMemo(
+    () => preflight({ book, trip, ...(measured ? { textOverflowPages: measured } : {}) }),
+    [book, trip, measured],
+  );
+  const [confirmed, setConfirmed] = useState<Set<string>>(() => confirmations.get(book.id) ?? new Set());
+  const onConfirm = (id: string, value: boolean) => {
+    const next = new Set(confirmed);
+    if (value) next.add(id);
+    else next.delete(id);
+    confirmations.set(book.id, next);
+    setConfirmed(next);
+  };
+  const interiorBlocked = blocks(items, 'interior', confirmed);
+  const coverBlocked = blocks(items, 'cover', confirmed);
   const { job, error, starting, running, start, p, pct } = useExportJob(book.id, 'interior');
 
   return (
@@ -122,30 +297,23 @@ export function ExportView() {
       />
       <div className="scroll">
         <SaveBanner />
+        <PreflightCard book={book} items={items} measuring={!measured} confirmed={confirmed} onConfirm={onConfirm} />
         <div className="card">
           <h2>Innenteil</h2>
           <p className="meta">
             {book.pages.length} Seiten · {format.label} ·{' '}
             {format.papers.find((x) => x.id === book.paper)?.label ?? book.paper}
           </p>
-          {countIssues.length > 0 && (
-            <p className="warnline">
-              <Icon name="warn" small />{' '}
-              {countIssues.includes('too-many')
-                ? 'Mehr Seiten, als dieses Papier erlaubt.'
-                : `Seitenzahl passt nicht (mind. ${format.minPages}, Vielfaches von ${format.pageMultiple}).`}
-            </p>
-          )}
-          {bad > 0 && (
-            <p className="warnline">
-              <Icon name="warn" small /> {bad} {bad === 1 ? 'Bild liegt' : 'Bilder liegen'} unter {format.dpiBad} dpi.
+          {interiorBlocked && (
+            <p className="warnline" data-testid="export-locked">
+              <Icon name="warn" small /> Gesperrt, bis die Fehler der Druckprüfung behoben bzw. bestätigt sind.
             </p>
           )}
           <div className="actions">
             <button
               className={job?.state === 'done' ? 'btn ghost' : 'btn primary'}
               onClick={() => void start()}
-              disabled={running || starting}
+              disabled={running || starting || interiorBlocked}
               data-testid="export-start"
             >
               <Icon name="export" small /> {job?.state === 'done' ? 'Neu exportieren' : 'PDF erzeugen'}
@@ -191,14 +359,7 @@ export function ExportView() {
             </p>
           )}
         </div>
-        <div className="card muted">
-          <h2>Druckprüfung</h2>
-          <p>
-            Die ausführliche Prüfung (Seitenzahl, Beschnitt, Sperrzonen, Bildauflösung je Seite) kommt in Phase 7. Bis
-            dahin prüft der Export die PDF-Seitenboxen und meldet überlaufenden Text.
-          </p>
-        </div>
-        <CoverCard />
+        <CoverCard blocked={coverBlocked} />
         <div className="card muted">
           <h2>Sicherungen</h2>
           <button className="btn ghost small" onClick={() => navigate(paths.backups(book.id))}>
@@ -210,12 +371,13 @@ export function ExportView() {
         <Toast />
         <BottomNav bookId={book.id} active="export" />
       </div>
+      <TextOverflowProbe book={book} ctx={ctx} onResult={onOverflow} />
     </>
   );
 }
 
 /** Umschlag als eigene Datei (`cover.pdf`); gesperrt, solange die Maße nur geschätzt sind. */
-function CoverCard() {
+function CoverCard({ blocked }: { blocked: boolean }) {
   const book = useEditor((s) => s.book)!;
   const trip = useEditor((s) => s.trip)!;
   const plan = useMemo(() => resolveCover(book, trip), [book, trip]);
@@ -234,10 +396,9 @@ function CoverCard() {
           <Icon name="warn" small /> Maße aus dem Coverrechner fehlen – der Cover-Export ist gesperrt.
         </p>
       ) : (
-        plan.front.dpiLevel &&
-        plan.front.dpiLevel !== 'ok' && (
-          <p className="warnline">
-            <Icon name="warn" small /> Titelbild nur {Math.round(plan.front.dpi ?? 0)} dpi.
+        blocked && (
+          <p className="warnline" data-testid="cover-blocked">
+            <Icon name="warn" small /> Gesperrt, bis die Umschlag-Befunde der Druckprüfung erledigt sind.
           </p>
         )
       )}
@@ -250,7 +411,7 @@ function CoverCard() {
           <button
             className={job?.state === 'done' ? 'btn ghost' : 'btn primary'}
             onClick={() => void start()}
-            disabled={running || starting}
+            disabled={running || starting || blocked}
             data-testid="cover-export-start"
           >
             <Icon name="export" small /> {job?.state === 'done' ? 'Cover neu exportieren' : 'Cover-PDF erzeugen'}
@@ -276,11 +437,14 @@ function CoverCard() {
                   <Icon name="warn" small /> Cover-PDF fertig, Prüfung: {check?.issues.join('; ')}
                 </p>
               )}
-              {check?.warnings?.map((w) => (
-                <p className="warnline" key={w}>
-                  <Icon name="warn" small /> {w}
-                </p>
-              ))}
+              {/* Titelbild-dpi steht schon in der Druckprüfung – hier nicht noch einmal. */}
+              {check?.warnings
+                ?.filter((w) => !/Titelbild/.test(w))
+                .map((w) => (
+                  <p className="warnline" key={w}>
+                    <Icon name="warn" small /> {w}
+                  </p>
+                ))}
               <a
                 className="btn primary wide"
                 href={api.exportUrl(book.id, 'cover.pdf')}

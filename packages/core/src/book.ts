@@ -109,6 +109,9 @@ export const CoverSchema = z.object({
       totalHmm: z.number().positive(),
       spineMm: z.number().min(0),
       bleedMm: z.number().min(0),
+      /** Seitenzahl und Papier, für die die Maße im Coverrechner geholt wurden (Preflight vergleicht). */
+      pages: z.number().int().positive().optional(),
+      paper: z.string().optional(),
     })
     .optional(),
 });
