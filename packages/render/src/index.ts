@@ -1,4 +1,10 @@
-/** CSS-Länge in Millimetern. Seitenkomponenten rechnen durchgängig in echten mm. */
-export function mm(value: number): string {
-  return `${Number(value.toFixed(3))}mm`;
-}
+export { mm } from './units.ts';
+export { BOOK_CSS, COLORS, FONT_FAMILY, pageCss } from './styles.ts';
+export {
+  BookPage,
+  formatEntryDate,
+  type BookPageProps,
+  type ImageRequest,
+  type RenderContext,
+  type RenderMode,
+} from './BookPage.tsx';

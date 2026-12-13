@@ -14,6 +14,8 @@ export type Config = {
   webDistDir: string;
   /** Wie viele Bildjobs (sharp) gleichzeitig laufen dürfen. Klein halten für den Raspberry Pi 5. */
   imageConcurrency: number;
+  /** Optional: Schriftdatei für Emoji (Standard: Systemschrift „Noto Color Emoji“). */
+  emojiFontFile?: string | undefined;
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,5 +39,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cacheDir: path.resolve(env.CACHE_DIR ?? path.join(repoRoot, '.cache')),
     webDistDir: path.resolve(env.WEB_DIST_DIR ?? path.join(repoRoot, 'apps/web/dist')),
     imageConcurrency,
+    emojiFontFile: env.EMOJI_FONT_FILE ? path.resolve(env.EMOJI_FONT_FILE) : undefined,
   };
 }

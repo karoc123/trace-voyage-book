@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { APP_NAME, blocksToPlainText, type TripDetail, type TripSummary } from '@tvb/core';
 import { apiUrl, getJson, mediaUrl, type Health } from './api.ts';
+import './styles.css';
 
 // Minimales History-Routing (Phase 1): `/` = Trip-Liste, `/trips/:tripId` = Einträge mit Miniaturen.
 type Route = { name: 'trips' } | { name: 'trip'; tripId: string };

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-Arch (linux/amd64, linux/arm64 für Raspberry Pi 5). Basis ist das offizielle Playwright-Image,
-# damit Chromium für den PDF-Export (ab Phase 2) bereitsteht. Die Version muss zur npm-Abhängigkeit
-# `playwright` passen, sobald diese hinzukommt.
+# damit Chromium für den PDF-Export bereitsteht. Die Version muss exakt zur npm-Abhängigkeit
+# `playwright` in apps/server/package.json passen.
 ARG PLAYWRIGHT_VERSION=1.66.0
 ARG PNPM_VERSION=10.33.2
 

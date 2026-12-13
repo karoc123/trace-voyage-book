@@ -1,0 +1,198 @@
+// Druck-Route `/print/<bookId>?from=&to=` (PLAN.md 3.4) und Kontaktbogen `?view=sheet`.
+//
+// Chromium lädt diese Seite beim Export. Sobald Schriften und alle Bilder geladen sind, steht
+// `<html data-print-state="ready">` (bei Fehlern `error` und `data-print-error`). Text, der nicht in
+// seinen Rahmen passt, wird in `data-print-overflow` gemeldet (Seitennummern).
+
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { emojiToHex, getFormat, mediaIndex, pageSizeMm, type Book, type TripDetail } from '@tvb/core';
+import { BOOK_CSS, BookPage, mm, pageCss, type ImageRequest, type RenderContext } from '@tvb/render';
+import '@tvb/render/fonts';
+import { apiUrl, getJson } from '../api.ts';
+
+type Params = { bookId: string; from: number; to: number; sheet: boolean };
+
+function parseParams(): Params | null {
+  const m = /^\/print\/([^/]+)\/?$/.exec(window.location.pathname);
+  if (!m?.[1]) return null;
+  const q = new URLSearchParams(window.location.search);
+  const num = (key: string, fallback: number) => {
+    const n = Number(q.get(key));
+    return q.has(key) && Number.isInteger(n) && n > 0 ? n : fallback;
+  };
+  return {
+    bookId: decodeURIComponent(m[1]),
+    from: num('from', 1),
+    to: num('to', Number.MAX_SAFE_INTEGER),
+    sheet: q.get('view') === 'sheet',
+  };
+}
+
+function setState(state: 'ready' | 'error', detail?: string) {
+  const ds = document.documentElement.dataset;
+  if (detail) ds.printError = detail;
+  ds.printState = state;
+}
+
+async function waitForAssets(): Promise<string[]> {
+  await document.fonts.ready;
+  const failed: string[] = [];
+  await Promise.all(
+    Array.from(document.images, (img) => img.decode().catch(() => failed.push(img.currentSrc || img.src))),
+  );
+  return failed;
+}
+
+function textOverflow(): number[] {
+  const pages = new Set<number>();
+  document.querySelectorAll<HTMLElement>('.tvb-text').forEach((el) => {
+    if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+      pages.add(Number(el.closest<HTMLElement>('.tvb-page')?.dataset.page));
+    }
+  });
+  return [...pages].sort((a, b) => a - b);
+}
+
+function makeContext(trip: TripDetail, sheet: boolean): RenderContext {
+  const base = (key: string) => {
+    const [entryId, ...rest] = key.split('/');
+    return `/api/media/${[trip.id, entryId ?? '', rest.join('/')].map(encodeURIComponent).join('/')}`;
+  };
+  return {
+    trip,
+    media: mediaIndex(trip),
+    imageUrl: (key: string, req: ImageRequest) => {
+      const q = new URLSearchParams();
+      // Druck: JPEG-Originale unverändert durchreichen; Kontaktbogen: kleine Derivate.
+      if (sheet) q.set('w', req.displayWidthMm > 120 ? '640' : '320');
+      else q.set('print', '1');
+      if (req.overlay) q.set('overlay', req.overlay);
+      return `${base(key)}?${q.toString()}`;
+    },
+    emojiUrl: (emoji: string) => `/api/emoji/${emojiToHex(emoji)}.png`,
+  };
+}
+
+/** Kontaktbogen: Doppelseiten (Seite 1 allein rechts) im Raster, Beschnitt abgeschnitten. */
+function Sheet({ book, ctx }: { book: Book; ctx: RenderContext }) {
+  const format = getFormat(book.formatId);
+  const { trimMm: t, bleedMm: b } = format;
+  const scale = 0.24;
+  const spreads: (number | null)[][] = [[null, 0]];
+  for (let i = 1; i < book.pages.length; i += 2) spreads.push([i, i + 1 < book.pages.length ? i + 1 : null]);
+  const cell: CSSProperties = {
+    width: mm(t.w * scale),
+    height: mm(t.h * scale),
+    position: 'relative',
+    overflow: 'hidden',
+  };
+  return (
+    <div className="sheet">
+      <style>{BOOK_CSS}</style>
+      <style>{`
+        body { margin: 0; background: #d9d9d9; }
+        .sheet { display: flex; flex-wrap: wrap; gap: 5mm 6mm; padding: 6mm; font-family: 'Figtree', sans-serif; }
+        .sheet-spread { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
+        .sheet-pages { display: flex; background: #d9d9d9; }
+        .sheet-label { font-size: 8pt; color: #333333; }
+        .sheet-empty { background: #d9d9d9; }
+      `}</style>
+      {spreads.map((pair, s) => (
+        <div className="sheet-spread" key={s}>
+          <div className="sheet-pages">
+            {pair.map((index, k) =>
+              index === null ? (
+                <div key={k} className="sheet-empty" style={cell} />
+              ) : (
+                <div key={k} style={cell}>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: mm(-b * scale),
+                      top: mm(-b * scale),
+                      transform: `scale(${scale})`,
+                      transformOrigin: '0 0',
+                    }}
+                  >
+                    <BookPage
+                      book={book}
+                      page={book.pages[index]!}
+                      pageIndex={index}
+                      format={format}
+                      mode="print"
+                      ctx={ctx}
+                    />
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+          <div className="sheet-label">
+            {pair
+              .filter((i): i is number => i !== null)
+              .map((i) => i + 1)
+              .join('–')}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PrintApp() {
+  const params = useMemo(() => parseParams(), []);
+  const [data, setData] = useState<{ book: Book; trip: TripDetail } | null>(null);
+
+  useEffect(() => {
+    if (!params) {
+      setState('error', 'Ungültige Druck-URL');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const book = await getJson<Book>(`/api/books/${encodeURIComponent(params.bookId)}`);
+      const trip = await getJson<TripDetail>(apiUrl.trip(book.tripId));
+      if (!cancelled) setData({ book, trip });
+    })().catch((err: unknown) => setState('error', err instanceof Error ? err.message : String(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, [params]);
+
+  useEffect(() => {
+    if (!data) return;
+    void waitForAssets().then((failed) => {
+      const overflow = textOverflow();
+      if (overflow.length > 0) document.documentElement.dataset.printOverflow = overflow.join(',');
+      if (failed.length > 0) setState('error', `Bilder nicht geladen: ${failed.slice(0, 5).join(', ')}`);
+      else setState('ready');
+    });
+  }, [data]);
+
+  if (!params || !data) return null;
+  const { book, trip } = data;
+  const format = getFormat(book.formatId);
+  const ctx = makeContext(trip, params.sheet);
+  if (params.sheet) {
+    return <Sheet book={book} ctx={ctx} />;
+  }
+  const size = pageSizeMm(format);
+  const from = Math.max(1, params.from);
+  const to = Math.min(book.pages.length, params.to);
+  return (
+    <div className="tvb-print" style={{ width: mm(size.w) }}>
+      <style>{pageCss(format) + BOOK_CSS}</style>
+      {book.pages.slice(from - 1, to).map((page, i) => (
+        <BookPage
+          key={page.id}
+          book={book}
+          page={page}
+          pageIndex={from - 1 + i}
+          format={format}
+          mode="print"
+          ctx={ctx}
+        />
+      ))}
+    </div>
+  );
+}

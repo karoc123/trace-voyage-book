@@ -6,8 +6,13 @@ import { APP_NAME } from '@tvb/core';
 import { BookStore } from './books/store.ts';
 import type { Config } from './config.ts';
 import { DataRepoReader } from './data/reader.ts';
+import { JobQueue } from './export/jobs.ts';
+import { createLimiter } from './limit.ts';
+import { EmojiService } from './media/emoji.ts';
 import { ImageService } from './media/images.ts';
 import { registerBookRoutes } from './routes/books.ts';
+import { registerEmojiRoutes } from './routes/emoji.ts';
+import { registerExportRoutes } from './routes/export.ts';
 import { registerMediaRoutes } from './routes/media.ts';
 import { registerTripRoutes } from './routes/trips.ts';
 
@@ -25,6 +30,15 @@ async function canAccess(dir: string, mode: number): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Adresse, unter der Chromium (im selben Container/Rechner) die eigene SPA erreicht. */
+export function internalBaseUrl(app: FastifyInstance): string {
+  const addr = app.server.address();
+  if (!addr || typeof addr === 'string') throw new Error('Server lauscht nicht auf TCP');
+  const unspecified = addr.address === '0.0.0.0' || addr.address === '::';
+  const host = unspecified ? '127.0.0.1' : addr.family === 'IPv6' ? `[${addr.address}]` : addr.address;
+  return `http://${host}:${addr.port}`;
 }
 
 export async function buildApp(config: Config, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
@@ -48,6 +62,16 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
   registerTripRoutes(app, { reader, images });
   registerMediaRoutes(app, { images });
   registerBookRoutes(app, { store, reader });
+  const emoji = new EmojiService({
+    cacheDir: config.cacheDir,
+    fontFile: config.emojiFontFile,
+    limit: createLimiter(config.imageConcurrency),
+  });
+  registerEmojiRoutes(app, { emoji });
+  const jobs = new JobQueue((err, job) =>
+    app.log.error({ err, jobId: job.id, bookId: job.bookId }, 'Job fehlgeschlagen'),
+  );
+  registerExportRoutes(app, { store, jobs, baseUrl: () => internalBaseUrl(app) });
   app.addHook('onClose', async () => images.flushAll());
 
   const hasWebDist = await canAccess(path.join(config.webDistDir, 'index.html'), constants.R_OK);

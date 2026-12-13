@@ -206,11 +206,12 @@ export class ImageService {
   /**
    * Liefert die auszuliefernde Datei: das Original (ohne Breite und ohne Overlay oder wenn das
    * Original nicht breiter als die gewünschte Stufe ist) oder ein JPEG-Derivat aus dem Cache.
+   * Derivate sind immer deckend (Alpha auf Weiß gerechnet).
    */
   async derivative(
     tripId: string,
     relPath: string,
-    opts: { width?: number | undefined; overlay?: Overlay | undefined },
+    opts: { width?: number | undefined; overlay?: Overlay | undefined; forceJpeg?: boolean | undefined },
   ): Promise<Derivative | null> {
     const file = path.join(this.opts.tripsDir, tripId, relPath);
     let st;
@@ -221,7 +222,9 @@ export class ImageService {
       return null;
     }
     const originalEtag = `"o-${st.size.toString(36)}-${Math.trunc(st.mtimeMs).toString(36)}"`;
-    if (opts.width === undefined && opts.overlay === undefined) {
+    // `forceJpeg`: auch ohne Breite und Overlay ein JPEG liefern (Druck von PNG/WebP/AVIF-Originalen).
+    const keepOriginal = opts.overlay === undefined && !opts.forceJpeg;
+    if (opts.width === undefined && keepOriginal) {
       return { kind: 'original', file, etag: originalEtag };
     }
 
@@ -229,7 +232,7 @@ export class ImageService {
     if (!info) return null;
     let width = opts.width === undefined ? info.width : snapWidth(opts.width);
     if (width >= info.width) {
-      if (opts.overlay === undefined) return { kind: 'original', file, etag: originalEtag };
+      if (keepOriginal) return { kind: 'original', file, etag: originalEtag };
       width = info.width;
     }
 

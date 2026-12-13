@@ -4,9 +4,10 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 1 (Daten und Medien).** Der Server liest das Data-Repo, liefert Bildderivate mit
-Pixelmaßen und Fokuspunkt und speichert Buchprojekte. Die SPA listet Trips und zeigt Einträge mit
-Miniaturen.
+**Stand: Phase 2 (Durchstich Druck).** Der Server liest das Data-Repo, liefert Bildderivate und
+speichert Buchprojekte. Ein fest vorgegebenes 40-Seiten-Demo-Buch wird über die Druck-Route
+`/print/<bookId>` mit Playwright/Chromium als PDF exportiert, mit pdf-lib zusammengefügt und
+automatisch geprüft. Auto-Layout und Editor folgen in Phase 3 und 4.
 
 ## Aufbau
 
@@ -14,7 +15,7 @@ Miniaturen.
 packages/core     Typen, Format-Presets, Layout-Logik (reines TS, kein DOM)
 packages/render   React-Seitenkomponenten in echten mm (Editor und Druck)
 apps/web          Editor-SPA (React + Vite)
-apps/server       Fastify: SPA, Data-Repo, Medien, Bücher (später Export)
+apps/server       Fastify: SPA, Data-Repo, Medien, Bücher, Emoji, PDF-Export
 fixtures          Generator für synthetische Data-Repos (Ausgabe nach fixtures/data, nicht im Git)
 books             Buchprojekte (Volume, nicht im Git)
 ```
@@ -39,36 +40,75 @@ pnpm dev               # Server (Port 8080, tsx watch) + Vite-Dev-Server mit /ap
 Ohne gesetzte Variablen nutzt der Server `fixtures/data` als Data-Repo, `books/` für Bücher und
 `.cache/` als Cache (siehe `.env.example`).
 
-| Befehl           | Zweck                                                        |
-| ---------------- | ------------------------------------------------------------ |
-| `pnpm lint`      | ESLint (0 Warnungen) und Prettier-Prüfung                    |
-| `pnpm format`    | Prettier schreibt                                            |
-| `pnpm typecheck` | `tsc` (strict) in allen Paketen                              |
-| `pnpm test`      | vitest (alle Pakete)                                         |
-| `pnpm build`     | SPA (`apps/web/dist`) und Server-Bundle (`apps/server/dist`) |
-| `pnpm start`     | gebauten Server starten                                      |
-| `pnpm fixtures`  | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)    |
+| Befehl               | Zweck                                                            |
+| -------------------- | ---------------------------------------------------------------- |
+| `pnpm lint`          | ESLint (0 Warnungen) und Prettier-Prüfung                        |
+| `pnpm format`        | Prettier schreibt                                                |
+| `pnpm typecheck`     | `tsc` (strict) in allen Paketen                                  |
+| `pnpm test`          | vitest (alle Pakete)                                             |
+| `pnpm build`         | SPA (`apps/web/dist`) und Server-Bundle (`apps/server/dist`)     |
+| `pnpm start`         | gebauten Server starten                                          |
+| `pnpm fixtures`      | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)        |
+| `pnpm demo-book`     | Demo-Buch `durchstich40` anlegen (`[tripId] [bookId]`)           |
+| `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`) |
+| `pnpm contact-sheet` | nur Kontaktbogen `books/<bookId>/exports/kontaktbogen.png`       |
+
+`export` und `contact-sheet` brauchen einen Build der SPA (`pnpm build`) und Chromium:
+`pnpm --filter @tvb/server exec playwright install chromium` (landet im Nutzer-Cache). Sie starten
+intern einen Server auf `127.0.0.1` mit zufälligem Port. Durchstich:
+
+```sh
+pnpm fixtures && pnpm build && pnpm demo-book && pnpm export durchstich40
+# -> books/durchstich40/exports/innenteil.pdf, innenteil.pruefung.json, kontaktbogen.png
+```
 
 Robustheitsprüfung gegen ein beliebiges Data-Repo (nur lesend, gibt nur Zahlen und Warnungsarten
 aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives]`.
 
-## API (Phase 1)
+## API
 
-| Endpunkt                                            | Zweck                                                     |
-| --------------------------------------------------- | --------------------------------------------------------- |
-| `GET /api/health`                                   | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar        |
-| `GET /api/trips`                                    | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild    |
-| `GET /api/trips/:tripId`                            | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen |
-| `GET /api/media/:tripId/:entryId/:name?w=&overlay=` | Bild eines Eintrags; ohne `w` das Original                |
-| `GET /api/media/:tripId/:name?w=&overlay=`          | Bild auf Trip-Ebene (Titelbild)                           |
-| `GET/POST /api/books`                               | Bücher listen / aus `{ tripId, formatId? … }` anlegen     |
-| `GET/PUT/DELETE /api/books/:id`                     | ganzes `book.json`; DELETE verschiebt nach `.trash/`      |
-| `GET/POST /api/books/:id/backups`                   | Sicherungen listen / anlegen (die letzten zehn)           |
-| `POST /api/books/:id/backups/:file/restore`         | Sicherung wiederherstellen                                |
+| Endpunkt                                            | Zweck                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------- |
+| `GET /api/health`                                   | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar             |
+| `GET /api/trips`                                    | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild         |
+| `GET /api/trips/:tripId`                            | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen      |
+| `GET /api/media/:tripId/:entryId/:name?w=&overlay=` | Bild eines Eintrags; ohne `w` das Original                     |
+| `GET /api/media/:tripId/:name?w=&overlay=`          | Bild auf Trip-Ebene (Titelbild)                                |
+| `GET/POST /api/books`                               | Bücher listen / aus `{ tripId, formatId? … }` anlegen          |
+| `GET/PUT/DELETE /api/books/:id`                     | ganzes `book.json`; DELETE verschiebt nach `.trash/`           |
+| `GET/POST /api/books/:id/backups`                   | Sicherungen listen / anlegen (die letzten zehn)                |
+| `POST /api/books/:id/backups/:file/restore`         | Sicherung wiederherstellen                                     |
+| `GET /api/emoji/:hex.png?bg=`                       | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                |
+| `POST /api/books/:id/export`                        | Export-Job starten (`{ contactSheet? }`), Antwort 202          |
+| `GET /api/jobs/:id`                                 | Job-Status, Fortschritt, Ergebnis der PDF-Prüfung              |
+| `GET /api/books/:id/exports/:file`                  | `innenteil.pdf`, `innenteil.pruefung.json`, `kontaktbogen.png` |
+| `GET /print/:bookId?from=&to=[&view=sheet]`         | Druckansicht (SPA) in echten mm; `view=sheet` Kontaktbogen     |
 
 Derivate werden auf feste Breiten (160–2560 px) aufgerundet, als JPEG unter `CACHE_DIR/derivatives/`
 abgelegt und mit ETag ausgeliefert. `IMAGE_CONCURRENCY` (Standard 2) begrenzt gleichzeitige
-Bildjobs. Einzelheiten und Entscheidungen: PLAN.md, Abschnitt 12, „Notizen aus Phase 1“.
+Bildjobs. `?print=1` liefert für den Druck JPEG-Originale unverändert und andere Formate als JPEG
+in voller Breite. Einzelheiten und Entscheidungen: PLAN.md, Abschnitt 12, „Notizen aus Phase 1“
+und „Notizen aus Phase 2“.
+
+## Druck und Export (Phase 2)
+
+- **Formate** (`packages/core/src/formats.ts`): Quadrat 205×205 mm (PDF-Seite 211×211 mm,
+  598,11 pt) und Bildband 300×294 mm (PDF-Seite 306×300 mm), je 3 mm Beschnitt.
+- **Render:** `<BookPage page book format mode />` in `packages/render`, alle Maße in mm. Die
+  Druck-Route setzt `@page { size: …mm; margin: 0 }`. Figtree kommt lokal aus `@fontsource/figtree`
+  (kein CDN).
+- **Export:** Blöcke zu 20 Seiten mit `page.pdf({ preferCSSPageSize: true, printBackground: true })`,
+  Zusammenfügen mit pdf-lib (Seitengröße exakt, TrimBox gesetzt), danach automatische Prüfung
+  (Seitengröße, Seitenzahl ≥ 36 und durch 4 teilbar, Schriften eingebettet, keine Transparenz,
+  < 250 MB). Der Innenteil ist eine eigene Datei; das Cover folgt in Phase 6.
+- **Emoji** werden serverseitig mit sharp aus der Systemschrift „Noto Color Emoji“ als deckendes
+  PNG gerendert, weil Chromium Farb-Emoji mit Transparenz ins PDF schreibt. Die Schrift ist im
+  Playwright-Image enthalten; lokal das Paket `fonts-noto-color-emoji` installieren oder
+  `EMOJI_FONT_FILE` auf eine Schriftdatei setzen.
+- **Lint:** Die ESLint-Regel `tvb/no-print-transparency` (`packages/render/eslint/`) verbietet
+  `opacity`, `rgba()`, `transparent`, Schatten, Filter, Blend-Modi und Masken im Druck-Code.
+- **Messwerte** (40 Seiten, x86): Export ca. 1 s, Node und Chromium zusammen ca. 1,2 GB RSS. Auf
+  dem Raspberry Pi 5 noch nicht gemessen.
 
 ## Betrieb mit Docker Compose
 

@@ -1,20 +1,10 @@
 // Datenmodell `books/<bookId>/book.json` (PLAN.md Abschnitt 4) als zod-Schema.
 
 import { z } from 'zod';
+import { DEFAULT_PAPER, FormatIdSchema, type FormatId } from './formats.ts';
 import { ID_PATTERN } from './ids.ts';
 
 export const BOOK_SCHEMA_VERSION = 1;
-
-/** IDs der Format-Presets (PLAN.md 2.1). Die Presets selbst kommen in Phase 2 (`formats.ts`). */
-export const FORMAT_IDS = ['epubli-quadrat-205', 'epubli-bildband-300x294'] as const;
-export const FormatIdSchema = z.enum(FORMAT_IDS);
-export type FormatId = z.infer<typeof FormatIdSchema>;
-
-/** Vorläufige Papier-Standardwerte je Format, bis Phase 2 die Presets mit Papierliste liefert. */
-export const DEFAULT_PAPER: Record<FormatId, string> = {
-  'epubli-quadrat-205': '170g',
-  'epubli-bildband-300x294': '250g',
-};
 
 const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'deckende Hex-Farbe #rrggbb');
 const UnitSchema = z.number().min(0).max(1);

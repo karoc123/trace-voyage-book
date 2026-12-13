@@ -15,7 +15,10 @@
     "typecheck": "pnpm -r --no-bail typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "fixtures": "pnpm --filter @tvb/fixtures generate"
+    "fixtures": "pnpm --filter @tvb/fixtures generate",
+    "demo-book": "pnpm --filter @tvb/server demo-book",
+    "export": "pnpm --filter @tvb/server export",
+    "contact-sheet": "pnpm --filter @tvb/server contact-sheet"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

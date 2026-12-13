@@ -8,7 +8,14 @@ import { OVERLAYS, type ImageService } from '../media/images.ts';
 const QuerySchema = z.object({
   w: z.coerce.number().int().min(1).max(10000).optional(),
   overlay: z.enum(OVERLAYS).optional(),
+  /**
+   * Druck (PLAN.md 3.4): JPEG-Originale unverändert (Chromium übernimmt sie 1:1 ins PDF),
+   * andere Formate als deckendes JPEG in voller Auflösung.
+   */
+  print: z.literal('1').optional(),
 });
+
+const isJpegName = (name: string) => /\.jpe?g$/i.test(name);
 
 const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -30,7 +37,11 @@ export function registerMediaRoutes(app: FastifyInstance, deps: { images: ImageS
       return reply.code(404).send({ error: 'Bild nicht gefunden' });
     }
     const relPath = entryId === undefined ? name : `entries/${entryId}/media/${name}`;
-    const result = await deps.images.derivative(tripId, relPath, { width: query.data.w, overlay: query.data.overlay });
+    const result = await deps.images.derivative(tripId, relPath, {
+      width: query.data.w,
+      overlay: query.data.overlay,
+      forceJpeg: query.data.print === '1' && !isJpegName(name),
+    });
     if (!result) return reply.code(404).send({ error: 'Bild nicht gefunden' });
 
     // Originale können im Data-Repo unter gleichem Namen ersetzt werden: kurz cachen, dann per ETag prüfen.

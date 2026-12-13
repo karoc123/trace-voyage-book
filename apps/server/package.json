@@ -9,11 +9,16 @@
     "build": "node build.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "scan-data": "tsx src/cli/scan.ts"
+    "scan-data": "tsx src/cli/scan.ts",
+    "demo-book": "tsx src/cli/demo-book.ts",
+    "export": "tsx src/cli/export.ts",
+    "contact-sheet": "tsx src/cli/contact-sheet.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.9",
+    "pdf-lib": "^1.17.1",
+    "playwright": "1.66.0",
     "sharp": "^0.35.6",
     "smol-toml": "^1.9.1",
     "zod": "^4.6.7"

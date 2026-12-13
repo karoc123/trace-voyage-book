@@ -496,13 +496,14 @@ Bildindex am Buchende, weitere Themes.
 | @use-gesture/react | Touch-Gesten | MIT |
 | nanoid | IDs | MIT |
 | sharp (libvips) | Bildderivate, Fokuspunkt | Apache-2.0 (libvips LGPL-3.0, dynamisch gelinkt) |
-| playwright (Chromium) | PDF, Kartenrendering, Tests | Apache-2.0 (Chromium BSD) |
-| pdf-lib | PDFs zusammenfügen und prüfen | MIT |
+| playwright 1.66.0 (exakt, passend zum Docker-Image; Chromium per `playwright install chromium`) | PDF, Kontaktbogen, später Karten und Tests | Apache-2.0 (Chromium BSD) |
+| pdf-lib 1.17 | PDFs zusammenfügen, Seitenboxen setzen und prüfen | MIT |
+| @fontsource/figtree (npm, Fontsource) | Figtree lokal eingebettet (WOFF2), kein CDN | OFL-1.1 (Paket MIT) |
+| Noto Color Emoji (Systemschrift, Debian/Ubuntu-Paket `fonts-noto-color-emoji`, im Playwright-Image enthalten) | Emoji, serverseitig per sharp als deckende PNG gerendert | OFL-1.1 |
 | smol-toml | Frontmatter | BSD-3-Clause |
 | markdown-it | Markdown | MIT |
 | maplibre-gl | Karten | BSD-3-Clause |
 | flag-icons | Flaggen-SVG | MIT |
-| Figtree, Noto Color Emoji | Schriften | OFL 1.1 |
 | Natural Earth | Länderumrisse | gemeinfrei |
 | OSM-Vektorkacheln (z. B. OpenFreeMap) | Kartendaten | ODbL, Namensnennung nötig |
 | @fastify/static | SPA ausliefern | MIT |
@@ -634,3 +635,44 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   2103 Bilder, 1 Warnung (`media-unsupported`), keine Lesefehler; kalt ca. 37 s Analyse und 20 s für
   320-px-Derivate auf einem x86-Rechner mit Parallelität 2, warm 0,2 s. Auf dem Pi 5 nicht gemessen.
   Werkzeug: `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives]`.
+
+### Notizen aus Phase 2
+
+- **Ergebnis Punkt 1 (JPEG):** Chromium bettet JPEGs unverändert ein (DCTDecode). Im Demo-Buch sind
+  82 von 85 JPEG-Strömen md5-gleich mit den Originalen; die übrigen drei sind das Titelbild mit
+  eingerechnetem Verlauf und die PNG-/WebP-Fixtures. Damit das klappt, lädt die Druckseite Bilder
+  mit `?print=1`: JPEG-Originale gehen unverändert durch, andere Formate werden zu einem JPEG in voller
+  Breite (q82, ohne Alpha). Nicht geprüft: EXIF-Orientierung und CMYK-JPEGs (fehlen in den Fixtures).
+- **Ergebnis Punkt 2 (Silbentrennung):** `hyphens: auto` mit `lang="de"` trennt im Headless-Chromium
+  (lokal Chromium 160 Headless Shell und im Playwright-Image v1.66.0 identisch, z. B. „knar-rende“,
+  „Aus-sichtspunkt“). Kein serverseitiges Einfügen weicher Trennzeichen nötig.
+- **Ergebnis Punkt 3 (Transparenz):** Normale Seiten mit den Druck-CSS-Regeln sind frei von
+  Transparenz. Farbige Emoji (CBDT) schreibt Chromium aber als Type3-Schrift mit SMask, also mit
+  Transparenz. Lösung ohne Ghostscript: Emoji werden serverseitig mit sharp/Pango aus der
+  Systemschrift „Noto Color Emoji“ als deckendes PNG (128 px, Hintergrundfarbe eingerechnet)
+  gerendert (`GET /api/emoji/<hex>.png?bg=`) und als Bild gesetzt. Ghostscript (AGPL) wird nicht
+  verwendet und bleibt nur Option. Das npm-Paket `@fontsource/noto-color-emoji` rendert in Chromium
+  nicht und wurde verworfen. Die ESLint-Regel `tvb/no-print-transparency` verbietet transparente
+  Werte in `packages/render` und `apps/web/src/print`.
+- **Ergebnis Punkt 6 (Dauer/RAM), Teil:** 40-Seiten-Demo-Buch Quadrat, Blockgröße 20, x86-Rechner:
+  Export ca. 1 s (Rendern 0,85 s, Zusammenfügen 0,08 s, Prüfung 0,02 s), CLI gesamt ca. 3 s; Spitze
+  Node allein ca. 290–385 MB RSS, Node und Chromium zusammen ca. 1,2 GB RSS (Summe über
+  Prozesse, gemeinsamer Speicher doppelt gezählt). Im Container über die API: Job 2,7 s, `docker
+  stats` zeigte höchstens ca. 300 MiB (Abtastung etwa 1 s, Spitze kann fehlen). **Auf dem Pi 5 nicht
+  gemessen**; Blockgröße vorläufig 20 (`DEFAULT_BLOCK_SIZE`), dort zu bestätigen.
+- **Seitengröße:** Chromium liefert 598,08 statt 598,11 pt (Rundung auf CSS-Pixel). Beim
+  Zusammenfügen skaliert pdf-lib jede Seite exakt auf 211 mm und setzt Media-/Crop-/BleedBox auf die
+  ganze Seite, TrimBox 3 mm eingerückt.
+- **PDF-Prüfung** (`apps/server/src/export/pdfCheck.ts`, pdf-lib statt poppler): Seitengröße,
+  Seitenzahl (≥ 36, durch 4 teilbar), TrimBox, alle Schriften eingebettet, keine Transparenz
+  (SMask, CA/ca < 1, Blend-Modi, Transparenzgruppen), Dateigröße < 250 MB. Ergebnis liegt neben dem
+  PDF als `innenteil.pruefung.json`.
+- **Demo-Buch:** `pnpm demo-book [tripId] [bookId]` legt `durchstich40` mit fester Seitenfolge an
+  (`buildDemoBook` in core; Titel, Panorama-Doppelseite, Mosaike, Textseiten, Leerseiten, Schluss).
+  Das ist kein Auto-Layout (Phase 3). Ländernamen kommen unverändert aus den Daten (Fixtures:
+  englisch).
+- **Export-Job:** In-Memory-Warteschlange, ein Export nach dem anderen, vorher automatische Sicherung.
+  Text, der nicht in seinen Rahmen passt, meldet die Druckseite (`data-print-overflow`); der Export
+  gibt die Seiten in `textOverflowPages` zurück, bricht aber nicht ab.
+- Docker: `docker compose build` und ein Export im Container (Fixtures, amd64) liefen durch, gleiche
+  Prüfwerte wie lokal. arm64 nicht gebaut.
