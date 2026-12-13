@@ -8,6 +8,7 @@ import {
   countryNameDe,
   displayEntryTitle,
   entryDay,
+  entryDays,
   entryDistanceKm,
   entrySpan,
   formatNumber,
@@ -140,8 +141,9 @@ type CountrySpan = { country: string; from: number; to: number };
 /** Länderabschnitte über die Reisetage (1-basiert, inklusive). */
 function countrySpans(trip: TripDetail, total: number): CountrySpan[] {
   const byDay: (string | undefined)[] = Array(total + 1).fill(undefined);
+  const days = entryDays(trip);
   for (const e of trip.entries) {
-    const d = entryDay(trip, e);
+    const d = days.get(e.id);
     if (!d || !e.country) continue;
     for (let i = d.day; i <= Math.min(total, d.lastDay); i++) byDay[i] = e.country;
   }

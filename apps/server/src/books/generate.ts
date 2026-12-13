@@ -177,10 +177,17 @@ export class BookGenerator {
       fontCss: await embeddedFontCss(),
       relief,
       photos: o.mapPhotos ? await this.pinPhotos(book, trip) : undefined,
+      legendGroups: o.chapters === 'none' ? undefined : o.chapters,
     });
     await writeFile(path.join(dir, 'karte-links.svg'), spread.left);
     await writeFile(path.join(dir, 'karte-rechts.svg'), spread.right);
-    assets.map = { left: 'karte-links.svg', right: 'karte-rechts.svg' };
+    // Was nicht in die Legende passt, merkt sich eine kleine Datei (Hinweis im Editor, Preflight)
+    await writeFile(path.join(dir, MAP_INFO_FILE), JSON.stringify({ legendHidden: spread.legend.hidden }) + '\n');
+    assets.map = {
+      left: 'karte-links.svg',
+      right: 'karte-rechts.svg',
+      ...(spread.legend.hidden ? { legendHidden: spread.legend.hidden } : {}),
+    };
     // Kapitelkarten (alle Kapitel des Modus, auch solche ohne eingeschlossene Einträge). Karten
     // des anderen Modus bleiben liegen (eigene Schlüssel `land-…`/`woche-…`), damit Rückgängig
     // im Editor sie noch findet.
@@ -299,13 +306,27 @@ export class BookGenerator {
 /** Dateiname der Umschlagkarte in books/<id>/assets/. */
 export const COVER_MAP_FILE = 'cover-karte.svg';
 
+/** Angaben zur Übersichtskarte (`{ legendHidden }`) neben den Karten-SVGs. */
+export const MAP_INFO_FILE = 'karte-info.json';
+
+async function legendHidden(dir: string): Promise<number> {
+  try {
+    const info = JSON.parse(await readFile(path.join(dir, MAP_INFO_FILE), 'utf8')) as { legendHidden?: unknown };
+    const n = Number(info.legendHidden);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Bereits erzeugte Karten und Ortsmarken (Dateinamen wie in `mapAssets`). */
 export async function existingAssets(dir: string, trip: TripDetail): Promise<AutoBookAssets> {
   const files = new Set(await readdir(dir).catch(() => [] as string[]));
   const assets: AutoBookAssets = {};
   if (files.has(COVER_MAP_FILE)) assets.coverMap = COVER_MAP_FILE;
   if (files.has('karte-links.svg') && files.has('karte-rechts.svg')) {
-    assets.map = { left: 'karte-links.svg', right: 'karte-rechts.svg' };
+    const hidden = files.has(MAP_INFO_FILE) ? await legendHidden(dir) : 0;
+    assets.map = { left: 'karte-links.svg', right: 'karte-rechts.svg', ...(hidden ? { legendHidden: hidden } : {}) };
   }
   const locators: Record<string, string> = {};
   for (const [i, entry] of trip.entries.entries()) {

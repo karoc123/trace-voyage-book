@@ -121,6 +121,19 @@ describe('preflight', () => {
     ]);
   });
 
+  it('weist auf eine gekürzte Kartenlegende hin, ohne den Export zu sperren', () => {
+    const b = ready();
+    expect(preflight({ book: b, trip, mapLegendHidden: 0 })).toEqual([]);
+    const items = preflight({ book: b, trip, mapLegendHidden: 12 });
+    const map = b.pages.findIndex((p) => p.kind === 'map');
+    expect(map).toBeGreaterThan(0);
+    expect(items).toEqual([
+      expect.objectContaining({ code: 'map-legend', level: 'warn', target: { kind: 'page', pageIndex: map } }),
+    ]);
+    expect(items[0]!.message).toContain('… und 12 weitere');
+    expect(blocks(items, 'interior')).toBe(false);
+  });
+
   it('erkennt eine zerrissene Karten-Doppelseite nach dem Verschieben', () => {
     const b = ready();
     const left = b.pages.findIndex(

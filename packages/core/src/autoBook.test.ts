@@ -8,7 +8,7 @@ import { bestMosaic, cropLoss, mosaicTrees } from './mosaic.ts';
 import { imagePlacements } from './placements.ts';
 import type { TextBlock } from './text.ts';
 import type { TripDetail, TripEntry } from './trip.ts';
-import { displayEntryTitle, entryDay, entryDistanceKm } from './tripFacts.ts';
+import { displayEntryTitle, entryDay, entryDays, entryDistanceKm } from './tripFacts.ts';
 
 const quadrat = getFormat('epubli-quadrat-205');
 const para = (text: string): TextBlock => ({ type: 'paragraph', inlines: [{ text }] });
@@ -163,6 +163,30 @@ describe('Trip-Angaben', () => {
     expect(countryNameDe('Croatia')).toBe('Kroatien');
     expect(findCountry('si')?.de).toBe('Slowenien');
     expect(countryNameDe('Atlantis')).toBe('Atlantis');
+  });
+
+  it('berechnet alle Reisetage auf einmal wie entryDay je Eintrag', () => {
+    const t = trip([1, 1, 1, 1, 1, 1]);
+    // Lücken, eigenes Enddatum, rückwärtiges Enddatum und fehlendes Datum
+    const dates: [string, string | undefined][] = [
+      ['2030-05-01', undefined],
+      ['2030-05-02', '2030-05-03'],
+      ['2030-05-06', undefined],
+      ['kein-datum', undefined],
+      ['2030-05-08', '2030-05-07'],
+      ['2030-05-09', undefined],
+    ];
+    const odd = {
+      ...t,
+      entries: t.entries.map((e, i) => {
+        const { endDate: _, ...rest } = e;
+        const [date, endDate] = dates[i]!;
+        return { ...rest, date, ...(endDate ? { endDate } : {}) };
+      }),
+    };
+    const all = entryDays(odd);
+    for (const e of odd.entries) expect(all.get(e.id) ?? null).toEqual(entryDay(odd, e));
+    expect(all.size).toBe(5);
   });
 
   it('schätzt Texthöhen monoton', () => {

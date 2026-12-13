@@ -39,7 +39,8 @@ export type PreflightItem = {
     | 'cover-no-image'
     | 'barcode-zone'
     | 'unreviewed'
-    | 'data-changed';
+    | 'data-changed'
+    | 'map-legend';
   level: PreflightLevel;
   part: PreflightPart;
   message: string;
@@ -51,6 +52,11 @@ export type PreflightInput = {
   trip: TripDetail;
   /** Seitennummern (1-basiert) mit überlaufendem Text, gemessen im Browser; fehlt: nicht gemessen. */
   textOverflowPages?: readonly number[];
+  /**
+   * Zeilen, die nicht mehr in die Legende der Übersichtskarte passten (vom Server beim Zeichnen
+   * ermittelt, `AutoBookAssets.map.legendHidden`); fehlt oder 0: alles passt.
+   */
+  mapLegendHidden?: number;
 };
 
 const ORDER: Record<PreflightLevel, number> = { error: 0, confirm: 1, warn: 2 };
@@ -139,7 +145,7 @@ function splitSpreads(book: Book): PreflightItem[] {
   return out;
 }
 
-export function preflight({ book, trip, textOverflowPages }: PreflightInput): PreflightItem[] {
+export function preflight({ book, trip, textOverflowPages, mapLegendHidden }: PreflightInput): PreflightItem[] {
   const format = getFormat(book.formatId);
   const items: PreflightItem[] = [];
   const n = book.pages.length;
@@ -216,6 +222,19 @@ export function preflight({ book, trip, textOverflowPages }: PreflightInput): Pr
   }
 
   items.push(...splitSpreads(book));
+
+  // Legende der Übersichtskarte zu lang (nur Hinweis: „… und N weitere“ steht auf der Karte)
+  const mapAt = book.pages.findIndex((p) => p.kind === 'map');
+  if (mapLegendHidden && mapLegendHidden > 0 && mapAt >= 0) {
+    items.push({
+      id: `map-legend-${mapLegendHidden}`,
+      code: 'map-legend',
+      level: 'warn',
+      part: 'interior',
+      message: `Übersichtskarte: Die Legende ist auch zusammengefasst zu lang – am Ende steht „… und ${mapLegendHidden} weitere“.`,
+      target: { kind: 'page', pageIndex: mapAt },
+    });
+  }
 
   // Umschlag
   const { dims, estimated } = effectiveCoverDims(book);

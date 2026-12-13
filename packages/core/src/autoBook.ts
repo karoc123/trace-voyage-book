@@ -47,7 +47,12 @@ export type AutoBookAssets = {
    * Übersichtskarte als Doppelseite (Dateinamen unter `books/<id>/assets/`): linke und rechte
    * Seite, jeweils randabfallend inklusive Beschnitt.
    */
-  map?: { left: string; right: string };
+  map?: {
+    left: string;
+    right: string;
+    /** Etappen bzw. Gruppen, die nicht mehr in die Legende passten („… und N weitere“). */
+    legendHidden?: number;
+  };
   /** Ortsmarke je Eintrag (Dateiname), erscheint im Tageskopf. */
   locators?: Record<string, string>;
   /** Kapitelkarte je Kapitelschlüssel (Dateiname), erscheint auf der Kapitelseite. */

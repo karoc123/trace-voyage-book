@@ -4,8 +4,10 @@
 // Schriften werden als Daten-URL eingebettet, weil ein SVG in `<img>` keine fremden Dateien lädt.
 
 import {
+  chapterCandidates,
   displayEntryTitle,
-  entryDay,
+  entryDays,
+  type EntryDay,
   entryDistanceKm,
   findCountry,
   formatNumber,
@@ -14,6 +16,7 @@ import {
   tripCountriesDe,
   tripDayCount,
   type Chapter,
+  type ChapterMode,
   type TransportMode,
   type TripDetail,
 } from '@tvb/core';
@@ -398,7 +401,83 @@ export type SpreadOptions = {
   relief?: ReliefFn | null | undefined;
   /** Runde Fotomarken: Eintrag → Bild als Daten-URL (quadratisch, deckend). */
   photos?: Record<string, string> | undefined;
+  /** Zusammenfassen der Legende bei langen Reisen zuerst nach diesem Kapitelmodus (sonst Land). */
+  legendGroups?: ChapterMode | undefined;
 };
+
+/** Lage der Legende (mm im Bogen inklusive Beschnitt), für Tests und den Hinweis im Editor. */
+export type OverviewLegend = {
+  box: Rect;
+  /** Eine Fläche je Zeile, auch „… und N weitere“. */
+  rows: Rect[];
+  columns: 1 | 2;
+  k: number;
+  /** Zusammengefasst nach Land bzw. Woche; `null`: eine Zeile je Eintrag. */
+  grouped: ChapterMode | null;
+  /** Zeilen, die nicht mehr hineinpassen („… und N weitere“), sonst 0. */
+  hidden: number;
+  markers: Rect[];
+  route: Pt[];
+};
+
+type LegendRow = { label: string; title: string; km: string };
+type Block = {
+  k: number;
+  cols: 1 | 2;
+  w: number;
+  h: number;
+  rows: LegendRow[];
+  more: number;
+  grouped: ChapterMode | null;
+};
+
+// Maße der Legende bei k = 1 (mm): Breite ein- und zweispaltig, Kopf bis unter die Linie, erste
+// Zeile, Zeilenabstand, Fuß mit Maßstab.
+const LEGEND_W1 = 84;
+const LEGEND_COL_GAP = 6;
+const LEGEND_W2 = 12 + 2 * 72 + LEGEND_COL_GAP;
+const LEGEND_HEAD = 44;
+const LEGEND_ROW_Y = 39;
+const LEGEND_ROW = 6.2;
+const LEGEND_FOOT = 12;
+/** Kleinster Maßstab der Legende (Titel 6,5 pt, Tagesmarken 5,6 pt). */
+const LEGEND_K_MIN = 0.85;
+
+const kmText = (km: number | undefined) => (km !== undefined && km >= 1 ? `${formatNumber(km)} km` : '');
+
+/**
+ * Legendenzeilen je Kapitel (Land bzw. Woche, alle Einträge des Trips): Tagesspanne, Titel, km.
+ * Die Spanne endet vor dem ersten Tag der nächsten Gruppe (ein Tagesbericht reicht sonst bis zur
+ * nächsten Übernachtung, siehe `entrySpan`, und die Gruppen sähen überlappend aus).
+ */
+function groupRows(trip: TripDetail, mode: ChapterMode): LegendRow[] {
+  const byId = new Map(trip.entries.map((e) => [e.id, e]));
+  const groups = chapterCandidates(trip, mode).map((c) => {
+    let first = Infinity;
+    let last = -Infinity;
+    let km: number | undefined;
+    for (const id of c.allEntryIds) {
+      const e = byId.get(id);
+      if (!e) continue;
+      const d = dayOf(trip, e);
+      if (d) {
+        first = Math.min(first, d.day);
+        last = Math.max(last, d.lastDay);
+      }
+      const k = entryDistanceKm(trip, e);
+      if (k !== undefined) km = (km ?? 0) + k;
+    }
+    return { first, last, title: plain(c.title), km: kmText(km) };
+  });
+  return groups
+    .map((g, i) => {
+      const next = groups.slice(i + 1).find((n) => n.first !== Infinity);
+      const last = next && next.first > g.first ? Math.min(g.last, next.first - 1) : g.last;
+      const label = g.first === Infinity ? '' : g.first === last ? String(g.first) : `${g.first}–${last}`;
+      return { label, title: g.title, km: g.km };
+    })
+    .filter((r) => r.label && r.title);
+}
 
 type Marker = { at: Pt; label: string; entryIds: string[] };
 
@@ -411,11 +490,19 @@ function dayLabel(days: number[]): string {
 }
 
 /** Tagesmarker; nahe beieinanderliegende Orte werden zusammengefasst („3–4“). */
+// Reisetage je Eintrag einmal je Trip (`entryDay` einzeln wäre bei langen Reisen quadratisch).
+const daysCache = new WeakMap<TripDetail, Map<string, EntryDay>>();
+function dayOf(trip: TripDetail, e: { id: string }): EntryDay | null {
+  let days = daysCache.get(trip);
+  if (!days) daysCache.set(trip, (days = entryDays(trip)));
+  return days.get(e.id) ?? null;
+}
+
 function dayMarkers(trip: TripDetail, proj: Projection, minDist: number): Marker[] {
   const groups: { at: Pt; days: number[]; entryIds: string[] }[] = [];
   for (const e of trip.entries) {
     if (!e.location) continue;
-    const d = entryDay(trip, e);
+    const d = dayOf(trip, e);
     const at = proj.p([e.location.lon, e.location.lat]);
     const days = d ? Array.from({ length: d.lastDay - d.day + 1 }, (_, i) => d.day + i) : [];
     const near = groups.find((g) => Math.hypot(g.at[0] - at[0], g.at[1] - at[1]) < minDist);
@@ -457,7 +544,7 @@ export async function overviewMapSpread(
   trip: TripDetail,
   layers: GeoLayers,
   opts: SpreadOptions,
-): Promise<{ left: string; right: string }> {
+): Promise<{ left: string; right: string; legend: OverviewLegend }> {
   const { trimMm: t, bleedMm: b, safeMm: s, accent } = opts;
   const W = 2 * t.w + 2 * b;
   const H = t.h + 2 * b;
@@ -471,23 +558,36 @@ export async function overviewMapSpread(
   for (const e of trip.entries) if (e.location) geo.push([e.location.lon, e.location.lat]);
   if (geo.length < 2) throw new Error('Keine Route und zu wenige Orte für eine Karte');
 
-  // Legende: eine Zeile je Eintrag
-  const legendRows = trip.entries
-    .map((e) => {
-      const d = entryDay(trip, e);
+  // Legende: eine Zeile je Eintrag. Passt sie nicht in eine Spalte, dann zweispaltig (steht die
+  // Route auf einer Seite, trägt die Legende die ganze andere); passt auch das nicht, eine Zeile je
+  // Land bzw. Woche wie bei den Kapiteln. Nichts wird still abgeschnitten: Was dann noch fehlt, steht
+  // als „… und N weitere“ am Ende und wird als `legend.hidden` gemeldet (Hinweis im Editor).
+  const entryRows = trip.entries
+    .map((e): LegendRow => {
+      const d = dayOf(trip, e);
       const km = entryDistanceKm(trip, e);
       return {
         label: d ? dayLabel(Array.from({ length: d.lastDay - d.day + 1 }, (_, i) => d.day + i)) : '',
         title: plain(displayEntryTitle(e.title)),
-        km: km !== undefined && km >= 1 ? `${formatNumber(km)} km` : '',
+        km: kmText(km),
       };
     })
-    .filter((r) => r.label && r.title)
-    .slice(0, 24);
+    .filter((r) => r.label && r.title);
   const modes = routeModes(trip);
   const modeRows = modes.length > 1 || (modes.length === 1 && modes[0] !== 'car') ? modes : [];
   const modeH = modeRows.length ? 6 + Math.ceil(modeRows.length / 2) * 5.2 : 0;
-  const blockOf = (k: number) => ({ k, w: 84 * k, h: (44 + legendRows.length * 6.2 + modeH + 12) * k });
+  const blockOf = (rows: LegendRow[], cols: 1 | 2, k: number, grouped: ChapterMode | null, more = 0): Block => {
+    const lines = rows.length + (more ? 1 : 0);
+    return {
+      k,
+      cols,
+      rows,
+      more,
+      grouped,
+      w: (cols === 1 ? LEGEND_W1 : LEGEND_W2) * k,
+      h: (LEGEND_HEAD + Math.ceil(lines / cols) * LEGEND_ROW + modeH + LEGEND_FOOT) * k,
+    };
+  };
   const photos = opts.photos ?? {};
   const hasPhotos = Object.keys(photos).length > 0;
   const PIN_R = 5.4;
@@ -503,35 +603,79 @@ export async function overviewMapSpread(
     { x: rightSafe.x + rightSafe.w - block.w, y: rightSafe.y },
     { x: rightSafe.x + rightSafe.w - block.w, y: rightSafe.y + rightSafe.h - block.h },
   ];
-  // Legende so groß wie möglich: steht die Route auf einer Seite, trägt die Legende die andere.
-  type Choice = {
-    proj: Projection;
-    blockAt: { x: number; y: number };
-    block: ReturnType<typeof blockOf>;
-    score: number;
-  };
-  let best: Choice | null = null;
-  for (const k of [1.45, 1.25, 1]) {
-    const block = blockOf(k);
-    if (block.h > leftSafe.h) continue;
-    const blockSpots = spotsOf(block);
-    for (const area of [rightSafe, leftSafe, fullSafe]) {
-      const proj = Projection.fit(geo, inset(area));
-      const pts = geo.map((g) => proj.p(g));
-      const markers = dayMarkers(trip, proj, markerDist);
-      const inGutter = markers.filter((m) => m.at[0] > gutter.x0 - 3 && m.at[0] < gutter.x1 + 3).length;
-      for (const c of blockSpots) {
-        const r: Rect = { x0: c.x - 5, y0: c.y - 5, x1: c.x + block.w + 5, y1: c.y + block.h + 5 };
-        if (pts.some((p) => p[0] > r.x0 && p[0] < r.x1 && p[1] > r.y0 && p[1] < r.y1)) continue;
-        const score = proj.scale * (1 - 0.15 * inGutter);
-        if (!best || score > best.score + 1e-9) best = { proj, blockAt: c, block, score };
+  // Mögliche Lagen der Route (rechte Seite, linke Seite, ganzer Bogen) mit Punkten und Markern
+  const markerReach = hasPhotos ? PIN_R + 3.5 : 3.6;
+  const areas = [rightSafe, leftSafe, fullSafe].map((area) => {
+    const proj = Projection.fit(geo, inset(area));
+    const markers = dayMarkers(trip, proj, markerDist);
+    return {
+      proj,
+      pts: geo.map((g) => proj.p(g)),
+      marks: markers.map((m): Rect => ({
+        x0: m.at[0] - markerReach,
+        y0: m.at[1] - markerReach,
+        x1: m.at[0] + markerReach,
+        y1: m.at[1] + markerReach,
+      })),
+      inGutter: markers.filter((m) => m.at[0] > gutter.x0 - 3 && m.at[0] < gutter.x1 + 3).length,
+    };
+  });
+  type Choice = { proj: Projection; blockAt: { x: number; y: number }; block: Block; score: number };
+  const fits = (block: Block) => block.w <= leftSafe.w + 1e-6 && block.h <= leftSafe.h + 1e-6;
+  // Größte Karte gewinnt; bei Gleichstand der erste (größte) Maßstab k der Legende.
+  const place = (blocks: Block[]): Choice | null => {
+    let best: Choice | null = null;
+    for (const block of blocks.filter(fits)) {
+      for (const a of areas) {
+        for (const c of spotsOf(block)) {
+          const r: Rect = { x0: c.x - 5, y0: c.y - 5, x1: c.x + block.w + 5, y1: c.y + block.h + 5 };
+          if (a.pts.some((p) => p[0] > r.x0 && p[0] < r.x1 && p[1] > r.y0 && p[1] < r.y1)) continue;
+          const tight: Rect = { x0: c.x - 1, y0: c.y - 1, x1: c.x + block.w + 1, y1: c.y + block.h + 1 };
+          if (a.marks.some((m) => overlaps(m, tight))) continue;
+          const score = a.proj.scale * (1 - 0.15 * a.inGutter);
+          if (!best || score > best.score + 1e-9) best = { proj: a.proj, blockAt: c, block, score };
+        }
       }
     }
+    return best;
+  };
+  const K1 = [1.45, 1.25, 1.1, 1, 0.9];
+  const K2 = [1.45, 1.25, 1.1, 1, 0.92, LEGEND_K_MIN];
+  // Zusammenfassen nach der Kapitellogik: zuerst der Kapitelmodus des Buchs (sonst Länder), dann
+  // der andere; ein Modus mit nur einer Gruppe (z. B. ein einziges Land) bringt nichts.
+  const groupModes: ChapterMode[] = opts.legendGroups === 'week' ? ['week', 'country'] : ['country', 'week'];
+  const grouped = groupModes
+    .map((mode) => ({ mode, rows: groupRows(trip, mode) }))
+    .filter((g) => g.rows.length >= 2 && g.rows.length < entryRows.length);
+  const stages: Block[][] = [
+    K1.map((k) => blockOf(entryRows, 1, k, null)),
+    K2.map((k) => blockOf(entryRows, 2, k, null)),
+    ...grouped.map((g) => [
+      ...K1.map((k) => blockOf(g.rows, 1, k, g.mode)),
+      ...K2.map((k) => blockOf(g.rows, 2, k, g.mode)),
+    ]),
+  ];
+  let best: Choice | null = null;
+  for (const blocks of stages) {
+    best = place(blocks);
+    if (best) break;
   }
   if (!best) {
-    // Notfall: Route auf die rechte Seite, Legende links oben
-    const block = blockOf(1);
-    best = { proj: Projection.fit(geo, inset(rightSafe)), blockAt: spotsOf(block)[0]!, block, score: 0 };
+    // Passt gar nicht: die kürzeste Fassung zweispaltig im kleinsten Maßstab, Rest als „… und N weitere“
+    const shortest = [{ mode: null, rows: entryRows }, ...grouped].reduce((a, g) =>
+      g.rows.length < a.rows.length ? g : a,
+    );
+    const perCol = Math.max(
+      1,
+      Math.floor((leftSafe.h / LEGEND_K_MIN - LEGEND_HEAD - LEGEND_FOOT - modeH) / LEGEND_ROW),
+    );
+    const cap = 2 * perCol;
+    const block =
+      shortest.rows.length <= cap
+        ? blockOf(shortest.rows, 2, LEGEND_K_MIN, shortest.mode)
+        : blockOf(shortest.rows.slice(0, cap - 1), 2, LEGEND_K_MIN, shortest.mode, shortest.rows.length - (cap - 1));
+    // Notfall (Route kollidiert überall): Route auf die rechte Seite, Legende links oben
+    best = place([block]) ?? { proj: areas[0]!.proj, blockAt: spotsOf(block)[0]!, block, score: 0 };
   }
   const block = best.block;
   const k = block.k;
@@ -592,6 +736,7 @@ export async function overviewMapSpread(
       `<text x="${f2(m.at[0])}" y="${f2(m.at[1] + size * 0.36)}" font-size="${f2(size)}" font-weight="800" fill="${C.paper}" text-anchor="middle">${esc(m.label)}</text>`,
     );
   }
+  const markerCount = taken.length - 2;
   if (defs.length) out.push(`<defs>${defs.join('')}</defs>`);
   const routePts = routeLines
     .flatMap((l) =>
@@ -728,23 +873,43 @@ export async function overviewMapSpread(
     `<text x="${f2(bx + 6 * k)}" y="${f2(by + 26.5 * k)}" font-size="${f2(8 * PT * k)}" font-weight="600" fill="${C['ink-soft']}">${esc(facts)}</text>`,
     `<path d="M${f2(bx + 6 * k)} ${f2(by + 32 * k)}h${f2(inner)}" stroke="${C.ink}" stroke-width="${f2(0.35 * k)}"/>`,
   );
-  legendRows.forEach((row, i) => {
-    const y = by + (39 + i * 6.2) * k;
-    const r = Math.max(2.1, textW(row.label, 6.6) / 2 + 0.9) * k;
+  // Zeilen spaltenweise von oben nach unten; Tagesmarke als Pille (mehrtägig „12–14“), Titel bündig
+  const colGap = LEGEND_COL_GAP * k;
+  const colW = (inner - (block.cols - 1) * colGap) / block.cols;
+  const perCol = Math.ceil((block.rows.length + (block.more ? 1 : 0)) / block.cols);
+  const pillOf = (label: string) => Math.max(4.2, textW(label, 6.6) + 1.8) * k;
+  const pillMax = Math.max(4.2 * k, ...block.rows.map((r) => pillOf(r.label)));
+  const slot = (i: number) => ({
+    x: bx + 6 * k + Math.floor(i / perCol) * (colW + colGap),
+    y: by + (LEGEND_ROW_Y + (i % perCol) * LEGEND_ROW) * k,
+  });
+  const rowRects: Rect[] = [];
+  block.rows.forEach((row, i) => {
+    const { x, y } = slot(i);
+    const pw = pillOf(row.label);
     const kmW = row.km ? textW(row.km, 7 * k) + 3 * k : 0;
+    const tx = x + pillMax + 2.4 * k;
+    rowRects.push({ x0: x, y0: y - 2.1 * k, x1: x + colW, y1: y + 2.1 * k });
     out.push(
-      `<circle cx="${f2(bx + 8.1 * k)}" cy="${f2(y)}" r="${f2(r)}" fill="${C.ink}"/>`,
-      `<text x="${f2(bx + 8.1 * k)}" y="${f2(y + 0.85 * k)}" font-size="${f2(6.6 * PT * k)}" font-weight="800" fill="${C.paper}" text-anchor="middle">${esc(row.label)}</text>`,
-      `<text x="${f2(bx + 8.1 * k + r + 2.4 * k)}" y="${f2(y + 1 * k)}" font-size="${f2(7.6 * PT * k)}" font-weight="600" fill="${C.ink}">${esc(clip(row.title, 7.6 * k, inner - 6.6 * k - r - kmW))}</text>`,
+      `<rect x="${f2(x)}" y="${f2(y - 2.1 * k)}" width="${f2(pw)}" height="${f2(4.2 * k)}" rx="${f2(2.1 * k)}" fill="${C.ink}"/>`,
+      `<text x="${f2(x + pw / 2)}" y="${f2(y + 0.85 * k)}" font-size="${f2(6.6 * PT * k)}" font-weight="800" fill="${C.paper}" text-anchor="middle">${esc(row.label)}</text>`,
+      `<text x="${f2(tx)}" y="${f2(y + 1 * k)}" font-size="${f2(7.6 * PT * k)}" font-weight="600" fill="${C.ink}">${esc(clip(row.title, 7.6 * k, x + colW - tx - kmW))}</text>`,
     );
     if (row.km) {
       out.push(
-        `<text x="${f2(bx + 6 * k + inner)}" y="${f2(y + 1 * k)}" font-size="${f2(7 * PT * k)}" fill="${C.muted}" text-anchor="end">${esc(row.km)}</text>`,
+        `<text x="${f2(x + colW)}" y="${f2(y + 1 * k)}" font-size="${f2(7 * PT * k)}" fill="${C.muted}" text-anchor="end">${esc(row.km)}</text>`,
       );
     }
   });
+  if (block.more) {
+    const { x, y } = slot(block.rows.length);
+    rowRects.push({ x0: x, y0: y - 2.1 * k, x1: x + colW, y1: y + 2.1 * k });
+    out.push(
+      `<text x="${f2(x + pillMax + 2.4 * k)}" y="${f2(y + 1 * k)}" font-size="${f2(7.6 * PT * k)}" font-style="italic" fill="${C.muted}">… und ${block.more} weitere</text>`,
+    );
+  }
   if (modeRows.length) {
-    const y0 = by + (39 + legendRows.length * 6.2 + 2) * k;
+    const y0 = by + (LEGEND_ROW_Y + perCol * LEGEND_ROW + 2) * k;
     modeRows.forEach((mode, i) => {
       const x = bx + 6 * k + (i % 2) * (inner / 2);
       const y = y0 + Math.floor(i / 2) * 5.2 * k;
@@ -770,7 +935,20 @@ export async function overviewMapSpread(
   const style = opts.fontCss ? `<style>${opts.fontCss}</style>` : '';
   const doc = (x0: number) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W / 2)}mm" height="${f2(H)}mm" viewBox="${f2(x0)} 0 ${f2(W / 2)} ${f2(H)}">${style}\n${body}\n</svg>`;
-  return { left: doc(0), right: doc(W / 2) };
+  return {
+    left: doc(0),
+    right: doc(W / 2),
+    legend: {
+      box: { x0: bx, y0: by, x1: bx + block.w, y1: by + block.h },
+      rows: rowRects,
+      columns: block.cols,
+      k,
+      grouped: block.grouped,
+      hidden: block.more,
+      markers: taken.slice(2, 2 + markerCount),
+      route: routePts.map((r): Pt => [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1005,7 +1183,7 @@ export async function chapterMapSvg(
   for (const { e, at } of markers) {
     if (placed.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 3.2)) continue;
     placed.push(at);
-    const d = entryDay(trip, e);
+    const d = dayOf(trip, e);
     const label = d ? String(d.day) : '';
     const r = Math.max(2.2, textW(label, 7) / 2 + 0.9);
     out.push(

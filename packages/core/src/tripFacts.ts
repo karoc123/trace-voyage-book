@@ -55,6 +55,31 @@ export function entryDay(trip: TripDetail, entry: TripEntry): EntryDay | null {
   return { day: d - start + 1, lastDay: end - start + 1, totalDays: tripDayCount(trip) };
 }
 
+/**
+ * `entryDay` für alle Einträge auf einmal (nach Eintrags-ID), in linearer Zeit – für Karten und
+ * Listen über lange Reisen, wo `entryDay` je Eintrag quadratisch würde.
+ */
+export function entryDays(trip: TripDetail): Map<string, EntryDay> {
+  const out = new Map<string, EntryDay>();
+  const start = dayNumber(tripDateRange(trip).start);
+  if (start === null) return out;
+  const totalDays = tripDayCount(trip);
+  let next: number | null = null;
+  for (let i = trip.entries.length - 1; i >= 0; i--) {
+    const e = trip.entries[i]!;
+    const a = dayNumber(e.date);
+    if (a === null) continue;
+    let end = a;
+    const own = e.endDate ? (dayNumber(e.endDate) ?? a) : null;
+    if (own !== null && own >= a) end = own;
+    else if (next !== null && next - a >= 1 && next - a <= 2) end = next;
+    // bei doppelter ID gilt wie in `entrySpan` der erste Eintrag (rückwärts: zuletzt gesetzt)
+    out.set(e.id, { day: a - start + 1, lastDay: end - start + 1, totalDays });
+    next = a;
+  }
+  return out;
+}
+
 /** Gefahrene Kilometer an den Tagen eines Eintrags (aus `meta.json`), sonst `undefined`. */
 export function entryDistanceKm(trip: TripDetail, entry: TripEntry): number | undefined {
   const byDay = trip.stats.distanceByDayKm;

@@ -268,9 +268,17 @@ export function ExportView() {
   const [overflow, setOverflow] = useState<{ book: Book; pages: number[] } | null>(null);
   const onOverflow = useMemo(() => (pages: number[]) => setOverflow({ book, pages }), [book]);
   const measured = overflow?.book === book ? overflow.pages : undefined;
+  // Vom Server beim Zeichnen der Übersichtskarte gemeldet (Legende zu lang)
+  const legendHidden = useEditor((s) => s.ctx?.layout.assets?.map?.legendHidden ?? 0);
   const items = useMemo(
-    () => preflight({ book, trip, ...(measured ? { textOverflowPages: measured } : {}) }),
-    [book, trip, measured],
+    () =>
+      preflight({
+        book,
+        trip,
+        mapLegendHidden: legendHidden,
+        ...(measured ? { textOverflowPages: measured } : {}),
+      }),
+    [book, trip, measured, legendHidden],
   );
   const [confirmed, setConfirmed] = useState<Set<string>>(() => confirmations.get(book.id) ?? new Set());
   const onConfirm = (id: string, value: boolean) => {

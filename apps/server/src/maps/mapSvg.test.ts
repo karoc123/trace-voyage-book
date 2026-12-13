@@ -211,3 +211,118 @@ describe('Kapitelkarte', () => {
     expect(svg).not.toMatch(/opacity|rgba\(/i);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Lange Reisen: Legende ein-/zweispaltig, zusammengefasst, nie still abgeschnitten
+
+/** Synthetischer Trip mit `n` Tagesetappen auf einer Schlangenlinie durchs Testland. */
+function longTrip(n: number, countries: string[] = ['Österreich', 'Slowenien', 'Kroatien', 'Italien']): TripDetail {
+  const day0 = Date.UTC(2030, 0, 1);
+  const perCountry = Math.max(1, Math.ceil(n / countries.length));
+  const entries = Array.from({ length: n }, (_, i) => {
+    const t = n > 1 ? i / (n - 1) : 0;
+    const date = new Date(day0 + i * 86_400_000).toISOString().slice(0, 10);
+    return {
+      id: `${date}-etappe-${i + 1}`,
+      title: `${i + 1}. Tag: Etappe mit recht langem Namen ${i + 1}`,
+      date,
+      country: countries[Math.floor(i / perCountry) % countries.length]!,
+      location: { lon: 8.6 + 3.8 * t, lat: 45.5 + 1.6 * Math.sin(t * Math.PI * 3) },
+      textMd: '',
+      blocks: [],
+      media: [],
+    };
+  });
+  const byDay = Object.fromEntries(entries.map((e, i) => [e.date, 80 + (i % 7) * 15]));
+  return {
+    ...trip,
+    id: `lang-${n}`,
+    title: `Lange Testreise mit ${n} Etappen`,
+    startDate: entries[0]!.date,
+    endDate: entries.at(-1)!.date,
+    stats: { distanceKm: Object.values(byDay).reduce((a, b) => a + b, 0), distanceByDayKm: byDay },
+    route: {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'LineString', coordinates: entries.map((e) => [e.location.lon, e.location.lat]) },
+        },
+      ],
+    },
+    entries,
+  };
+}
+
+const { trimMm: tm, bleedMm: bl, safeMm: sm } = format;
+const leftSafe = { x0: bl + sm.outer, y0: bl + sm.top, x1: bl + tm.w - sm.inner, y1: bl + tm.h - sm.bottom };
+const rightSafe = { ...leftSafe, x0: bl + tm.w + sm.inner, x1: bl + 2 * tm.w - sm.outer };
+type R = { x0: number; y0: number; x1: number; y1: number };
+const inside = (r: R, a: R) => r.x0 >= a.x0 - 1e-6 && r.x1 <= a.x1 + 1e-6 && r.y0 >= a.y0 - 1e-6 && r.y1 <= a.y1 + 1e-6;
+const hit = (a: R, b: R) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Legende im Sicherheitsbereich einer Seite (nicht im Bund), ohne Route und Marker zu berühren. */
+function expectClean(legend: Awaited<ReturnType<typeof overviewMapSpread>>['legend']) {
+  const page = inside(legend.box, leftSafe) ? leftSafe : rightSafe;
+  expect(inside(legend.box, page)).toBe(true);
+  for (const r of legend.rows) expect(inside(r, page)).toBe(true);
+  for (const m of legend.markers) expect(hit(m, legend.box)).toBe(false);
+  for (const [x, y] of legend.route) {
+    expect(x > legend.box.x0 && x < legend.box.x1 && y > legend.box.y0 && y < legend.box.y1).toBe(false);
+  }
+  // Zeilen überlappen sich nicht
+  legend.rows.forEach((a, i) => legend.rows.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)));
+}
+
+describe('Legende der Übersichtskarte bei langen Reisen', () => {
+  it.each([
+    [10, 1, null],
+    [40, 2, null],
+    [80, 1, 'country'],
+    [200, 1, 'country'],
+  ] as const)('%i Etappen: %i Spalte(n), Gruppen %s', async (n, columns, grouped) => {
+    const long = longTrip(n);
+    for (const photos of [undefined, Object.fromEntries(long.entries.map((e) => [e.id, DOT]))]) {
+      const { left, right, legend } = await overviewMapSpread(long, layers, { ...opts, photos });
+      expect(legend.columns).toBe(columns);
+      expect(legend.grouped).toBe(grouped);
+      expect(legend.hidden).toBe(0);
+      expect(legend.rows).toHaveLength(grouped ? 4 : n);
+      expectClean(legend);
+      expect(left + right).not.toContain('weitere');
+    }
+  });
+
+  it('fasst nach Land mit Tagesspanne und km-Summe zusammen', async () => {
+    const long = longTrip(80);
+    const { left, right } = await overviewMapSpread(long, layers, opts);
+    const both = left + right;
+    expect(both).toContain('Österreich');
+    expect(both).toContain('Kroatien');
+    // Tage 1–20, km-Summe der ersten 20 Tage
+    expect(both).toContain('>1–20<');
+    const km = long.entries.slice(0, 20).reduce((a, e) => a + long.stats.distanceByDayKm![e.date]!, 0);
+    expect(both).toContain(`${km.toLocaleString('de-DE')} km`);
+  });
+
+  it('nimmt bei nur einem Land Wochen, bei Wochenkapiteln zuerst Wochen', async () => {
+    const one = await overviewMapSpread(longTrip(120, ['Kroatien']), layers, opts);
+    expect(one.legend.grouped).toBe('week');
+    expect(one.left + one.right).toContain('Woche 17');
+    expectClean(one.legend);
+    const weeks = await overviewMapSpread(longTrip(80), layers, { ...opts, legendGroups: 'week' });
+    expect(weeks.legend.grouped).toBe('week');
+  });
+
+  it('schneidet nie still ab: „… und N weitere“, wenn auch zusammengefasst zu viel ist', async () => {
+    // 600 Tage in einem Land: 86 Wochen, mehr als zwei Spalten fassen
+    const huge = longTrip(600, ['Kroatien']);
+    const { left, right, legend } = await overviewMapSpread(huge, layers, opts);
+    expect(legend.grouped).toBe('week');
+    expect(legend.hidden).toBeGreaterThan(0);
+    expect(legend.rows.length - 1 + legend.hidden).toBe(86);
+    expect(left + right).toContain(`… und ${legend.hidden} weitere`);
+    expectClean(legend);
+  });
+});
