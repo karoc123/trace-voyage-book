@@ -871,3 +871,43 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   (eine Quelle); der Rückentext folgt dem Titel, solange er nicht eigens geändert wurde.
 - **Offen:** Rückenbreite gegen geänderte Seitenzahl prüfen (Preflight, Phase 7); echte
   epubli-Vorlage für Barcode-Lage; Kurztext ist leer, wenn der Trip keine Beschreibung hat.
+
+### Notizen aus Phase 7
+
+- **Druckprüfung:** `preflight()` (`packages/core/src/preflight.ts`) mit drei Stufen: Fehler
+  (sperrt), Bestätigen (sperrt, bis einzeln als „in Ordnung“ markiert – Bild unter `dpiBad`,
+  Textüberlauf, Titelbild unter `dpiBad`), Hinweis (sperrt nie). Befunde gelten je Teil (Innenteil
+  bzw. Umschlag). Bestätigungen gelten nur für die Sitzung im Editor, nicht im `book.json`.
+  Textüberlauf wird im Editor vorab gemessen (unsichtbar gesetzte Druckseiten). Tabelle im README.
+- **Cover-Maße mit Bezug:** `cover.dims` merkt sich `pages` und `paper` beim Eintragen; weichen sie
+  ab, ist das ein Fehler (UI und API 409). Ohne gemerkte Werte (alte Bücher) nur ein Hinweis.
+- **Cover-Gestaltung (Feedback):** Vorderseite wie die Vorlage: Foto oben (62 % der Höhe),
+  geschlossener Streifen aus zehn Miniaturen, darunter ein Band mit Titel und Reisenden. Das Band
+  ist eine serverseitig gerechnete, gespiegelte, stark verwischte und abgedunkelte Fortsetzung des
+  Titelfotos (`?overlay=blur-band`, sharp) – kein CSS-Filter, keine Transparenz. Kicker „Ein
+  Reisebuch“ entfernt. Die Barcode-Zone ist im Druck nicht mehr weiß, sondern nur Sperrfläche; im
+  Editor eine beschriftete Hilfslinie. Die Prüfung „Zone frei“ bleibt.
+- **Titelbild-Vorschlag:** `rankFrontImages` bewertet Querformat/Beschnitt, dpi im Rahmen, Lage des
+  Fokuspunkts und Helligkeit/Kontrast (vom Server gemessen, `luma`/`contrast` in den Bildmetadaten,
+  Meta-Cache-Version 2). Das Trip-Titelbild hat einen Bonus und gewinnt bei der Kroatien-Reise.
+  Streifenbilder: je Eintrag das geeignetste Bild (keine sehr dunklen/flauen), aufgefüllt auf zehn.
+- **Behobene Mängel:** Kapitel nur ab drei Einträgen (`MIN_CHAPTER_ENTRIES`, kleinere Gruppen werden
+  mit der Nachbargruppe zusammengelegt); Kapitel- und Schlussbild werden vorab reserviert und
+  kommen im Innenteil nicht noch einmal vor, das Schlussbild stammt aus einem Eintrag mit mehreren
+  Bildern; eingerückte kleine Einzelbilder werden im Auto-Layout bestraft; Undo-Toast im
+  Seiteneditor oben statt über dem Seitenrand; mehrtägige Einträge „Mo 2. – Di 3. Juni 2025“;
+  ohne Reisebeschreibung zeigt die Rückseite die Länder statt eines leeren Kurztexts; dpi-Warnung
+  im Export nicht mehr doppelt; Hilfslinien-Beschriftungen im Cover überlappen nicht.
+- **Lasttest:** synthetisch 60 Einträge/600 Bilder (`pnpm fixtures <dir> --entries=60
+  --images=10`), 196 Seiten, Export kalt 15,5 s, Node + Chromium max. 1,86 GB (x86). Pi 5 nicht
+  gemessen. Werte im README.
+- **Abweichung „Fertig, wenn“:** 150+ Seiten wurden synthetisch (196 Seiten) per CLI und mit
+  160 Seiten im Handy-E2E (Übersicht, Blättern) geprüft; ein echter Trip mit 150+ Seiten lag nicht
+  vor (Kroatien: 36 Seiten, bis zum Download beider PDFs durchgespielt).
+- **CI:** durchgesehen, nicht geändert. Vorschlag: `MAP_DOWNLOAD=0` im Testlauf, E2E nach dem
+  Build mit installiertem Chromium (heute übersprungen).
+- **Offen:** Einträge ohne Bilder teilen sich noch keine Seite (bräuchte eine Seite mit mehreren
+  Einträgen im Schema und im Editor); schaltet man Kapitel nachträglich ein
+  (`applyBookOptions`), bleiben Eintragsseiten stehen und das Kapitelbild kann dort noch einmal
+  vorkommen (Neu generieren behebt es); Barcode-Lage weiter Annahme (epubli-Vorlage); Coverrechner-
+  Werte der Kroatien-Probe sind die aus Phase 6, nicht neu bei epubli abgefragt; Pi-5-Messung.

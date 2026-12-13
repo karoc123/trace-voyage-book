@@ -4,16 +4,58 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 6 (Cover).** Der Server liest das Data-Repo, liefert Bildderivate und speichert
-Buchprojekte. `POST /api/books` erzeugt einen vollständigen Buchvorschlag (Titel, Reisende, Reise
-in Zahlen, Karte, Tagesseiten mit Bildmosaiken, Schluss). Der Editor unter `/` ist für das Handy
-gebaut (390 × 844, Touch): Buch anlegen, Übersicht mit Durchsicht, Seiteneditor mit Layout-
-Alternativen, Bildtausch und Ausschnitt, Undo/Redo, Autosave und Export bis zum PDF-Download.
-Karten, Statistik und Kapitel (Phase 5); Cover-Editor mit Umschlag-Export als eigene Datei (Phase 6).
-Export als PDF über die Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt mit
-pdf-lib und automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
-[`design/mockups/`](design/mockups/README.md). Preflight (Phase 7) ist im Editor als Platzhalter
-sichtbar.
+**Stand: Phase 7 (Preflight, Bildband, Feinschliff) – alle Phasen aus PLAN.md umgesetzt.** Der
+Server liest das Data-Repo, liefert Bildderivate und speichert Buchprojekte. `POST /api/books`
+erzeugt einen vollständigen Buchvorschlag (Titel, Reisende, Reise in Zahlen, Karte, Tagesseiten mit
+Bildmosaiken, Schluss). Der Editor unter `/` ist für das Handy gebaut (390 × 844, Touch): Buch
+anlegen, Übersicht mit Durchsicht, Seiteneditor mit Layout-Alternativen, Bildtausch und Ausschnitt,
+Undo/Redo, Autosave, Karten, Statistik und Kapitel, Cover-Editor, Druckprüfung (Preflight) und
+Export bis zum Download von Innenteil- und Umschlag-PDF – im Quadrat 20,5 cm wie im Bildband
+30 × 29,4 cm. Export über die Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt
+mit pdf-lib und automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
+[`design/mockups/`](design/mockups/README.md).
+
+## Vom Data-Repo zum epubli-Upload
+
+1. **Daten aktualisieren:** Im TraceVoyage-Data-Repo den Trip importieren bzw. `git pull`. Der
+   Container liest das Repo nur (`/data:ro`). Ändern sich Einträge nach dem Anlegen des Buchs,
+   meldet die Druckprüfung „Reisedaten geändert“; unter „Sicherungen“ lässt sich neu generieren.
+2. **Buch anlegen:** Editor öffnen (`http://<pi>:8080`), Trip wählen, Format (Quadrat oder
+   Bildband) und Papier wählen, „Buch anlegen“. Der Vorschlag ist sofort druckbar.
+3. **Durchsehen:** In der Übersicht Eintrag für Eintrag prüfen (Haken „geprüft“), Layouts, Bilder,
+   Ausschnitte und Texte anpassen.
+4. **Seitenzahl festlegen:** Die Seitenzahl des Innenteils muss feststehen (≥ 36, durch 4 teilbar),
+   bevor die Umschlagmaße geholt werden – der Rücken hängt davon ab.
+5. **Coverrechner:** Im [epubli-Coverrechner](https://www.epubli.com/buch-veroeffentlichen/cover-rechner)
+   Format, Bindung (Hardcover), Papier und genau diese Seitenzahl wählen. Gesamtbreite,
+   Gesamthöhe, Rücken und Beschnitt/Einschlag im Editor unter „Cover → Maße aus dem
+   Coverrechner“ eintragen. Der Editor merkt sich Seitenzahl und Papier dazu; ändern die sich
+   später, sperrt die Druckprüfung den Cover-Export, bis neue Werte eingetragen sind.
+6. **Cover gestalten:** Titelbild (beste Vorschläge zuerst), Ausschnitt, Bildstreifen, Rückseite.
+   Die Barcode-Zone ist im Editor als Hilfslinie markiert und muss frei von Text und Bildern sein.
+7. **Druckprüfung:** Unter „Export“ listet die Druckprüfung alle Befunde mit „Ansehen“-Sprung.
+   Fehler sperren den Export, „Bestätigen“-Befunde (z. B. Bild unter der dpi-Schwelle,
+   Textüberlauf) lassen sich einzeln als „in Ordnung“ markieren, Hinweise sperren nie.
+8. **Exportieren:** „PDF erzeugen“ (Innenteil) und „Cover-PDF erzeugen“; beide herunterladen.
+   Die automatische PDF-Prüfung muss grün sein.
+9. **Hochladen:** bei epubli Innenteil und Umschlag als getrennte Dateien hochladen, siehe
+   Checkliste.
+
+### Checkliste für den epubli-Upload
+
+- [ ] Innenteil: Seitenzahl ≥ 36 und durch 4 teilbar; Seitengröße 211 × 211 mm (Quadrat) bzw.
+      306 × 300 mm (Bildband), also Endformat + 3 mm Beschnitt rundum.
+- [ ] Umschlag: genau die Maße aus dem Coverrechner – für **diese** Seitenzahl und **dieses** Papier
+      (der Editor zeigt „Maße aus dem Coverrechner“ ohne Warnung).
+- [ ] PDF-Prüfung beider Dateien grün (`innenteil.pruefung.json`, `cover.pruefung.json`): Schriften
+      eingebettet, keine Transparenz, Größe < 250 MB.
+- [ ] Druckprüfung ohne Fehler; alle „Bestätigen“-Befunde bewusst angesehen (dpi, Textüberlauf).
+- [ ] Doppelseiten (Karte, Panorama) liegen links/rechts zusammen, nichts Wichtiges im Bundsteg.
+- [ ] Barcode-Feld auf der Rückseite frei (wird von epubli bedruckt).
+- [ ] Kontaktbogen (`kontaktbogen.png`) einmal komplett angesehen: Reihenfolge, Leerseiten, Bildwahl.
+- [ ] Rückentext lesbar (erst ab ca. 6 mm Rücken gesetzt).
+- [ ] Bei epubli: Format, Hardcover, Papier und Farbe passend zu Buch und Coverrechner gewählt; die
+      Vorschau von epubli auf Warnungen geprüft.
 
 ## Aufbau
 
@@ -156,6 +198,56 @@ eingetragenen Maße, TrimBox = Bogen ohne Einschlag) und `cover.pruefung.json` (
 Transparenz, Schriften, Barcode-Feld frei, dpi des Titelbilds). Die Rückseitenkarte liegt als
 `books/<id>/assets/cover-karte.svg`.
 
+## Druckprüfung (Phase 7)
+
+`preflight()` in `packages/core/src/preflight.ts` sammelt die Befunde, der Editor zeigt sie unter
+„Export“ mit Sprung zur Stelle (Seite + Bildrahmen, Cover, Übersicht, Sicherungen).
+
+| Stufe      | Wirkung                               | Befunde                                                                                                                                                                                                                                                           |
+| ---------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fehler     | sperrt den Export                     | Seitenzahl < 36 oder nicht durch 4 teilbar · Bild fehlt in den Reisedaten · unbekanntes Layout · Karten-/Panorama-Doppelseite auseinandergerissen · Umschlagmaße nur geschätzt · Umschlagmaße passen nicht mehr zu Seitenzahl/Papier · Inhalt in der Barcode-Zone |
+| Bestätigen | sperrt, bis als „in Ordnung“ markiert | Bild unter `dpiBad` · Textüberlauf (vorab gemessen) · Titelbild unter `dpiBad`                                                                                                                                                                                    |
+| Hinweis    | sperrt nie                            | Bild unter `dpiWarn` · Titelbild unter `dpiWarn` · kein Titelbild · Maße ohne gemerkte Seitenzahl · ungeprüfte Einträge · Reisedaten geändert (`dataHash`)                                                                                                        |
+
+Fehler am Umschlag sperren nur den Cover-Export, Fehler im Innenteil nur den Innenteil. Der
+Textüberlauf wird im Editor gemessen, indem die Seiten unsichtbar mit Druck-CSS gesetzt werden
+(Bilder als Platzhalter). Die API sperrt den Cover-Export zusätzlich (409), wenn die Maße zu einer
+anderen Seitenzahl oder einem anderen Papier gehören.
+
+## Bildband (Phase 7)
+
+Bildband 300 × 294 mm (PDF-Seite 306 × 300 mm), nur 250 g, 36–444 Seiten. Auto-Layout, Editor,
+Druckprüfung, Export und Cover laufen wie beim Quadrat (E2E-Test „spielt den Bildband durch“).
+Folge fürs Bildmaterial: Bei 30 cm Seitenbreite braucht ein randabfallendes Bild ca. 1 800 px Breite
+für 150 dpi (`dpiWarn`) und 1 200 px für 100 dpi (`dpiBad`); Handyfotos (4 000 px) reichen,
+Exporte aus FindPenguins (1 440 px) liegen randabfallend bei ca. 120 dpi. Das Auto-Layout setzt
+Einzelbilder nur randabfallend, solange die Auflösung reicht; sonst kleinere Rahmen. Was
+darunter bleibt, meldet die Druckprüfung als Hinweis bzw. zum Bestätigen.
+
+## Lasttest (Phase 7)
+
+Synthetisch, 60 Einträge mit je 10 Bildern (600 Bilder, 810–1 440 px, 19 MB):
+
+```sh
+pnpm fixtures /tmp/last --entries=60 --images=10
+cd apps/server
+DATA_DIR=/tmp/last BOOKS_DIR=/tmp/last-books CACHE_DIR=/tmp/last-cache MAP_DOWNLOAD=0 \
+  pnpm auto-book 2025-alpen-adria-fiktiv lasttest
+DATA_DIR=/tmp/last BOOKS_DIR=/tmp/last-books CACHE_DIR=/tmp/last-cache pnpm export lasttest
+```
+
+Gemessen auf x86 (12 Kerne, 30 GB, Linux), Quadrat, 196 Seiten, PDF 19,6 MB:
+
+| Schritt                                        | Dauer                          | Speicher                                   |
+| ---------------------------------------------- | ------------------------------ | ------------------------------------------ |
+| Auto-Layout (`auto-book`, inkl. Bildmetadaten) | 18 s                           | 0,38 GB RSS                                |
+| Export, Cache kalt                             | 15,5 s (22 s mit Prozessstart) | Node 0,49 GB, Node + Chromium max. 1,86 GB |
+| Export, Cache warm                             | 5,8 s                          | Node 0,39 GB, Node + Chromium max. 1,7 GB  |
+
+**Raspberry Pi 5: nicht gemessen.** Erwartung: deutlich langsamer (Faktor 3–5), Speicherspitze
+ähnlich – auf dem Pi 5 mit 4 GB knapp, mit 8 GB unkritisch. Echte Fotos (3–6 MB je Bild) machen
+vor allem das erste Erzeugen der Derivate teurer; die Testbilder sind klein.
+
 ## Druck und Export (Phase 2)
 
 - **Formate** (`packages/core/src/formats.ts`): Quadrat 205×205 mm (PDF-Seite 211×211 mm,
@@ -200,6 +292,25 @@ TRACEVOYAGE_DATA=./fixtures/data docker compose up -d --build
   root. Für den LAN-Betrieb ohne Login (PLAN.md Abschnitt 1) ausreichend.
 - `/api/health` meldet, ob das Data-Repo lesbar und `BOOKS_DIR` beschreibbar ist.
 
+### Raspberry Pi 5
+
+```sh
+# auf dem Pi (64-bit Raspberry Pi OS, Docker mit Compose-Plugin)
+git clone <repo> trace-voyage-book && cd trace-voyage-book
+cp .env.example .env            # TRACEVOYAGE_DATA=/home/pi/TraceVoyage-data (absolut)
+docker compose up -d --build    # baut nativ arm64, beim ersten Mal ca. 10–20 min
+docker compose logs -f book     # bis "Server listening"
+curl http://localhost:8080/api/health
+```
+
+- Aufruf im LAN: `http://<pi-hostname>:8080` am Handy. Kein Login – nur im eigenen Netz betreiben.
+- Updates: `git pull && docker compose up -d --build`. Bücher liegen in `./books` (sichern!),
+  der Cache im Volume `cache` kann jederzeit weg (`docker compose down -v` löscht ihn).
+- `IMAGE_CONCURRENCY` (Standard 2) begrenzt parallele Bildjobs; bei 4 GB RAM auf 1 setzen.
+- Daten aktualisieren: im Data-Repo `git pull`; der Container sieht Änderungen sofort.
+- Karten: Natural Earth wird beim ersten Kartenlauf in den Cache geladen (braucht Netz); ohne Netz
+  `MAP_DOWNLOAD=0` setzen, dann entfallen die Karten.
+
 ## Synthetische Fixtures
 
 `fixtures/src/trip.ts` beschreibt eine frei erfundene Reise (Orte, Personen, Texte erfunden; Länder
@@ -222,4 +333,7 @@ Markierung `.tvb-fixture`.
 - **Server-Bundle mit esbuild, Dev mit tsx:** Workspace-Pakete liefern TS-Quellen; in Produktion
   läuft reines JavaScript.
 - **CI** (`.github/workflows/ci.yml`): Lint, Typen, Tests, Build sowie ein Multi-Arch-Image-Build
-  (amd64/arm64, ohne Push).
+  (amd64/arm64, ohne Push). Durchgesehen in Phase 7, unverändert. Vorschlag für später (nicht
+  umgesetzt): `MAP_DOWNLOAD=0` für `pnpm test` setzen, nach `pnpm build` Chromium installieren
+  (`pnpm exec playwright install --with-deps chromium`) und die E2E-Tests laufen lassen – heute
+  werden sie in CI übersprungen, weil die SPA beim Testlauf noch nicht gebaut ist.
