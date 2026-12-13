@@ -1,0 +1,581 @@
+# TraceVoyage Book – Umsetzungsplan
+
+Ein mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo automatisch einen Buchvorschlag
+erzeugt, ihn am Handy anpassbar macht und druckfertige PDFs für epubli (Innenteil + Cover) liefert.
+
+Stand: 2026-12-13. Dieser Plan ist die Arbeitsgrundlage für Agents. Jede Phase ist einzeln
+umsetzbar und hat eigene Abnahmekriterien.
+
+---
+
+## 1. Entscheidungen (fix)
+
+| Thema | Entscheidung |
+|---|---|
+| Umfang | Ein Buch = ein Trip. 150+ Seiten müssen funktionieren. |
+| Vorbild | FindPenguins-Buch (Text oben, Bildmosaik darunter, Tageskopf, Karte, Statistik). Das ist das Minimum, der Editor soll mehr können. |
+| Format | Standard **epubli „Quadrat“ 205×205 mm**, Hardcover. Zweites Preset **„Bildband“ 300×294 mm**. |
+| Editor-Modell | Slot-Layouts aus einer Bibliothek, kein Freiform-Canvas. |
+| Mobile | Konsequent mobile first. Alles bis zum PDF-Download muss am Handy gehen. Desktop ist Bonus. |
+| Vorschlag | Regelbasiert, kein LLM. |
+| Bilder | Standardmäßig alle Bilder eines Eintrags im Buch. Entfernen ist ein Tipp. |
+| Eintrags-Fokus | Pro Eintrag wählbar: Hauptbild und Gewicht (kompakt / normal / großzügig). |
+| Text | Im Editor überschreibbar (selten genutzt). Data-Repo wird nie verändert. |
+| Videos | Werden ignoriert. Keine QR-Codes. |
+| Persistenz | `books/<bookId>/` im Editor-Repo (als Volume). |
+| Datenänderung | „Neu generieren“ verwirft alle Anpassungen. Kein Merge. |
+| Nutzer | Ein Nutzer, kein Login, kein SSL, nur internes Netz. Letzter Speicherstand gewinnt. |
+| Undo | Undo/Redo in der Sitzung plus Autosave. Keine benannten Versionen. |
+| PDF-Weg | HTML/CSS → PDF mit Headless Chromium (Playwright). Editor und Druck nutzen dieselben Seiten-Komponenten. |
+| Cover | Wird im Editor gebaut und als eigene PDF exportiert. |
+| Stack | TypeScript durchgängig: React + Vite (SPA), Fastify, Playwright, sharp. |
+| Kopplung | Einziger Vertrag zu TraceVoyage ist das Verzeichnisformat des Data-Repos. Kein Code-Import. |
+| Betrieb | Docker Compose, Zielgerät Raspberry Pi 5 (arm64), auch x86. |
+| Originalbilder | Tausch gegen hochauflösende Originale ist ein späteres, eigenes Projekt. Vorgabe dafür: Dateien im Data-Repo unter gleichem Namen ersetzen. Der Editor liest Pixelmaße bei jedem Laden neu, bestehende Bücher profitieren dann automatisch. |
+| Einträge | Standard: alle Einträge des Trips im Buch. Einzelne Einträge lassen sich pro Buch ausschließen. |
+| Papier | Wählbare Option je Buch (z. B. 170 g, 250 g). Beeinflusst Maximalumfang und den Hinweis zur Cover-Berechnung. |
+| Sicherung | Automatische Kopie von `book.json` vor „Neu generieren“ und bei jedem Export. |
+| Probedruck | Es gibt keinen Testdruck. Die dpi-Schwellen sind Annahmen und bleiben konfigurierbar. |
+| Design | Schlüsselseiten werden vor dem Auto-Layout als HTML-Mockups entworfen und vom Nutzer abgenommen (Phase 2b). |
+| Arbeitsweise | GitHub-Repo, Phasen als Commits direkt auf `main`, keine PRs. |
+
+### Nicht in v1
+
+Freiform-Layout, mehrere Themes, LLM-Funktionen, Mehrbenutzer, Offline-Betrieb, Originalbild-Abgleich,
+Video-Standbilder, Merge bei Datenänderung.
+
+---
+
+## 2. Randbedingungen
+
+### 2.1 epubli (recherchiert am 2026-12-13)
+
+| Punkt | Wert | Quelle |
+|---|---|---|
+| Quadrat, beschnitten | 205×205 mm | epubli.com/buch/quadrat |
+| Bildband, beschnitten | 300×294 mm (B×H), nur Hardcover, 250 g, 36–444 Seiten | epubli.com/buch/bildband-drucken |
+| Beschnitt Innenteil | 3 mm rundum → PDF-Seite 211×211 mm bzw. 306×300 mm | epubli.com/buch/hardcover |
+| Schnittmarken | keine (würden mitgedruckt) | epubli.com/buch/pdf-drucken-lassen |
+| Seiten | Einzelseiten in einer PDF | Whitepaper „Buch drucken“ |
+| Seitenzahl Hardcover | mindestens 36, durch 4 teilbar, sonst füllt epubli mit Leerseiten | Whitepaper „Buch gestalten“ |
+| Farbe | sRGB wird akzeptiert | epubli.com/buch/farbdruck |
+| Transparenz | nicht erlaubt, muss reduziert sein | Whitepaper „Buch drucken“ |
+| Schriften | eingebettet | ebd. |
+| Dateigröße | maximal 250 MB | epubli.com/buch/pdf-drucken-lassen |
+| Barcode innen | unten rechts auf der letzten Innenseite, Fläche freihalten | Whitepaper „Buch gestalten“ |
+| Barcode Cover | unten links auf der Rückseite, Fläche freihalten | ebd. |
+| Cover | eigene Datei: Rückseite + Rücken + Vorderseite auf einem Bogen | Whitepaper „Buch drucken“ |
+| Cover-Maße | nur über den Coverrechner auf epubli.de/preise (abhängig von Format, Papier, Seitenzahl) | epubli.de/preise |
+| Papier | 80–90 g, 140–150 g, 170 g, 250 g, alle matt | epubli.com/buch/papiersorten |
+
+**Nicht bestätigt, daher konfigurierbar und nicht hart verdrahtet:** Größe der Barcode-Zonen,
+Bundsteg-Empfehlung, Einschlag und Rückenformel des Hardcover-Covers, maximale Seitenzahl je Papier
+fürs Quadrat, ob 250 g fürs Quadrat angeboten wird. Das epubli-Hilfecenter (epubli.zendesk.com) war
+bei der Recherche nicht abrufbar. Vor dem ersten echten Druckauftrag manuell prüfen.
+
+Alle Werte liegen in `packages/core/src/formats.ts` als `FormatPreset`:
+
+```ts
+type FormatPreset = {
+  id: 'epubli-quadrat-205' | 'epubli-bildband-300x294';
+  trimMm: { w: number; h: number };
+  bleedMm: number;                       // 3
+  safeMm: { outer: number; inner: number; top: number; bottom: number }; // Start: 12 / 18 / 12 / 14
+  minPages: number;                      // 36
+  pageMultiple: number;                  // 4
+  maxPages: number;
+  barcodeZoneInteriorMm: { w: number; h: number }; // Startwert 40×25, zu prüfen
+  barcodeZoneCoverMm: { w: number; h: number };    // Startwert 50×35, zu prüfen
+  dpiWarn: number;                       // 150
+  dpiBad: number;                        // 100
+  papers: { id: string; label: string; maxPages: number }[];  // Werte aus dem epubli-Rechner übernehmen
+};
+```
+
+### 2.2 Bilddaten
+
+Die importierten Bilder sind überwiegend 810×1440 px (hoch) und 1440×810 px (quer), dazu einige
+1080×1440. Das begrenzt die Bildgröße:
+
+| Einsatz | Quadrat 205 | Bildband 300×294 |
+|---|---|---|
+| Querformat randabfallend (volle Breite) | ca. 173 dpi | ca. 120 dpi |
+| Hochformat randabfallend (volle Breite) | ca. 97 dpi | ca. 67 dpi |
+| Hochformat auf halber Seitenbreite | ca. 195 dpi | ca. 134 dpi |
+
+Folgen: Die Layout-Auswahl rechnet mit effektiven dpi und meidet Slots unter `dpiWarn`. Der Editor
+zeigt pro Bildrahmen ein dpi-Signal (ok / gelb / rot). Hochformate bekommen im Normalfall höchstens
+die halbe Seitenbreite.
+
+### 2.3 Betrieb ohne HTTPS
+
+Die App läuft über `http://<host>:<port>` im LAN, also in keinem „secure context“. Deshalb:
+
+- Kein Service Worker, kein Offline-Modus. Ein Web-App-Manifest für „Zum Startbildschirm“ genügt.
+- `crypto.randomUUID()` und die Clipboard-API sind nicht verfügbar. IDs kommen von `nanoid`.
+
+### 2.4 Leitplanken für Agents
+
+- Keine Secrets in Code, Commits oder Logs.
+- Tests und Fixtures nur mit synthetischen Daten: erfundene Reise, mit `sharp` erzeugte Testbilder
+  (Farbflächen mit Nummer) in den realen Auflösungen. Keine echten Reisefotos oder -texte im Repo.
+- Bei jeder neuen Abhängigkeit Lizenz und Herkunft in der Commit-Nachricht nennen und die Tabelle in
+  Abschnitt 9 ergänzen.
+- Commits direkt auf `main`, mindestens ein Commit je Phase, nur mit grünem Lint, Typcheck und Tests.
+  Kein Force-Push.
+
+---
+
+## 3. Architektur
+
+```
+trace-voyage-book/
+  packages/
+    core/        Typen (zod), Format-Presets, Layout-Bibliothek, Auto-Layout, dpi-Rechnung. Reines TS, kein DOM.
+    render/      React-Komponenten, die eine Seite in echten Millimetern zeichnen. Theme-Tokens, Schriften.
+  apps/
+    web/         Editor-SPA (React, Vite). Enthält auch die Druck-Route /print/...
+    server/      Fastify: Data-Repo lesen, Bildderivate, Buch-Persistenz, Karten rendern, PDF-Export.
+  fixtures/      Synthetischer Beispiel-Trip + Generator-Skript.
+  books/         Buchprojekte (Volume).
+  compose.yaml
+  Dockerfile
+```
+
+pnpm-Workspace. Ein Container enthält Server, gebaute SPA und Chromium.
+
+### 3.1 Der zentrale Kniff: eine Render-Komponente
+
+`<BookPage page book format mode />` aus `packages/render` zeichnet eine Seite als DOM mit
+CSS-Maßen in `mm`, inklusive Beschnitt.
+
+- Im Editor wird sie per `transform: scale()` auf die Bildschirmbreite gebracht (`mode="screen"`,
+  Beschnitt abgedunkelt, Sicherheitsränder und Sperrzonen einblendbar).
+- Für den Druck lädt Playwright `/print/<bookId>?from=&to=`, das alle Seiten untereinander mit
+  `@page { size: 211mm 211mm; margin: 0 }` rendert (`mode="print"`, Originalbilder), und ruft
+  `page.pdf({ preferCSSPageSize: true, printBackground: true })` auf.
+
+So sind Vorschau und Druck garantiert identisch.
+
+### 3.2 Regeln für Druck-CSS (keine Transparenz)
+
+In `packages/render` verboten: `opacity`, `rgba()`/Alpha-Farben, `box-shadow`, `filter`,
+`mix-blend-mode`, Verläufe mit Alpha, PNG mit Alphakanal. Text auf Bildern bekommt keinen
+halbtransparenten Schleier. Stattdessen rechnet der Server die Abdunklung mit `sharp` ins Bild ein
+(`/api/media/...?overlay=bottom-dark`). Ein ESLint/Stylelint-Check und ein PDF-Test (Abschnitt 8)
+sichern das ab.
+
+### 3.3 Server
+
+| Bereich | Endpunkte |
+|---|---|
+| Trips | `GET /api/trips`, `GET /api/trips/:tripId` (geparst: Metadaten, Einträge, Medien mit Pixelmaßen, Route) |
+| Medien | `GET /api/media/:tripId/:entryId/:name?w=<px>&overlay=` – Derivate per `sharp`, Platten-Cache. Ohne `w`: Original. |
+| Bücher | `GET/POST /api/books`, `GET/PUT/DELETE /api/books/:id` (ganzes `book.json`), `POST /api/books/:id/assets` (Upload, z. B. Profilbild) |
+| Karten | `POST /api/books/:id/maps` – rendert eine Karte als PNG in `books/<id>/assets/` |
+| Export | `POST /api/books/:id/export` → Job, `GET /api/jobs/:id` (Fortschritt), `GET /api/books/:id/exports/:file` |
+
+Umgebungsvariablen: `DATA_DIR` (read-only gemountet), `BOOKS_DIR`, `CACHE_DIR`, `PORT`.
+
+Data-Repo-Vertrag (wird in TS neu gelesen, `smol-toml` für das `+++`-Frontmatter):
+
+```
+trips/<tripId>/description.md      Frontmatter: title, odometer_km, travelers, …
+trips/<tripId>/route.geojson       optional
+trips/<tripId>/cover.jpg           optional
+trips/<tripId>/entries/<entryId>/text.md      Frontmatter: date, end_date, country, weather, temperature_c, lat, lon, title, draft
+trips/<tripId>/entries/<entryId>/media.json   { media: [{ name, description }] } – legt die Reihenfolge fest
+trips/<tripId>/entries/<entryId>/media/*      Bilder (jpg, png, webp); Videos werden übersprungen
+```
+
+Textaufbereitung beim Lesen:
+
+- Eine führende `#`-Überschrift, die den Titel wiederholt, wird entfernt.
+- Links werden als reiner Text gesetzt (Linktext ohne URL).
+- Unterstützt werden Absätze, Hervorhebungen, Listen und Zwischenüberschriften. Bilder und HTML im
+  Markdown werden verworfen.
+
+Einträge mit `draft = true` werden übersprungen. Der Server ermittelt Pixelmaße je Bild und einen
+automatischen Fokuspunkt (`sharp`-Attention-Strategie) und cacht beides.
+
+### 3.4 Export
+
+1. Preflight (Abschnitt 6.6).
+2. Playwright rendert den Innenteil in Blöcken von ca. 20 Seiten, damit der Pi 5 nicht am RAM scheitert.
+3. `pdf-lib` fügt die Blöcke zu `innenteil.pdf` zusammen und setzt Titel/Autor.
+4. Cover wird als eigene Seite gerendert → `cover.pdf`.
+5. Automatische Prüfung der Ergebnisse (Seitenmaß, Seitenzahl, Schriften eingebettet, Dateigröße).
+
+Der Export läuft als Hintergrundjob mit Fortschritt (Seite x von y). Immer nur ein Job gleichzeitig.
+
+### 3.5 Compose
+
+```yaml
+services:
+  book:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      DATA_DIR: /data
+      BOOKS_DIR: /books
+      CACHE_DIR: /cache
+    volumes:
+      - ${TRACEVOYAGE_DATA:?Pfad zum Data-Repo}:/data:ro
+      - ./books:/books
+      - cache:/cache
+    restart: unless-stopped
+volumes:
+  cache:
+```
+
+Basis-Image: offizielles Playwright-Image (arm64 und amd64). Internet braucht der Container nur
+beim Karten-Rendern.
+
+---
+
+## 4. Datenmodell (`books/<bookId>/book.json`)
+
+```ts
+type Book = {
+  schemaVersion: 1;
+  id: string;
+  tripId: string;
+  formatId: FormatPreset['id'];
+  paper: string;                                // z. B. '170g' | '250g', Auswahl je Format-Preset
+  title: string; subtitle: string;
+  theme: { accent: string };                    // Hex, deckend
+  options: {
+    overviewMap: boolean; entryLocator: boolean; statsPage: boolean;
+    chapters: 'none' | 'country' | 'week';
+    entryHeader: { date: boolean; place: boolean; weather: boolean };
+    travelersPage: boolean; pageNumbers: boolean;
+  };
+  travelers: { name: string; avatarAsset?: string }[];
+  entries: Record<string, EntryState>;          // je entryId
+  media: Record<string, MediaState>;            // Schlüssel "<entryId>/<name>"
+  pages: Page[];                                // Reihenfolge = Buchreihenfolge, Index 0 = Seite 1 (rechts)
+  cover: Cover;
+  generated: { at: string; dataHash: string };  // zum Erkennen geänderter Quelldaten
+};
+
+type EntryState = {
+  included: boolean;                            // Standard true
+  reviewed: boolean;                            // Haken im Durchsicht-Modus, Standard false
+  weight: 'compact' | 'normal' | 'generous';
+  heroMedia?: string;
+  excludedMedia: string[];
+  titleOverride?: string;
+  textOverrideMd?: string;
+};
+
+type MediaState = { focal?: { x: number; y: number }; caption?: string };  // 0..1
+
+type Page = {
+  id: string;
+  kind: 'title' | 'travelers' | 'map' | 'stats' | 'chapter' | 'entry' | 'blank' | 'closing';
+  entryId?: string;
+  layoutId: string;
+  slots: Record<string, Slot>;
+  manual: boolean;        // true, sobald der Nutzer diese Seite direkt angefasst hat
+};
+
+type Slot =
+  | { type: 'image'; media: string; zoom: number; offset: { x: number; y: number } }
+  | { type: 'entryHeader' }
+  | { type: 'text'; part: number }      // Textabschnitt n des Eintrags
+  | { type: 'map'; asset: string }
+  | { type: 'empty' };
+
+type Cover = {
+  frontMedia?: string; thumbStrip: boolean;
+  spineText: string;
+  back: { kind: 'map' | 'image' | 'plain'; media?: string; text: string };
+  dims?: { totalWmm: number; totalHmm: number; spineMm: number; bleedMm: number };  // aus dem epubli-Coverrechner
+};
+```
+
+Regeln:
+
+- Gespeichert wird immer das ganze Dokument (`PUT`), entprellt ca. 1 s nach der letzten Änderung.
+- Jede Nutzeraktion ist ein Command, der `Book → Book` abbildet. Undo/Redo über Immer-Patches im Client.
+- `schemaVersion` ab dem ersten Tag, mit Migrationsfunktion beim Laden.
+- Sicherungen: Vor „Neu generieren“ und bei jedem Export legt der Server eine Kopie unter
+  `books/<bookId>/backups/book-<Zeitstempel>.json` ab und behält die letzten zehn. Wiederherstellen
+  geht über eine Liste in den Bucheinstellungen.
+- Ausgeschlossene Einträge (`included: false`) erzeugen keine Seiten, bleiben aber in der Übersicht
+  als eingeklappte Zeile sichtbar und lassen sich dort wieder einschließen. Statistik und Karte
+  zeigen weiterhin die ganze Reise.
+
+---
+
+## 5. Auto-Layout (regelbasiert)
+
+Liegt in `packages/core`, läuft im Browser. Texthöhen kommen über eine injizierte Funktion
+`measure(blocks, widthMm, style) → heightMm`. Im Browser misst sie mit einem unsichtbaren DOM-Knoten
+aus `packages/render`, in Unit-Tests wird sie durch eine einfache Zeichenzahl-Schätzung ersetzt.
+
+### 5.1 Raster und Layout-Bibliothek
+
+- Jede Seite hat ein 12×12-Raster innerhalb des Beschnittrahmens, Steg 2 mm.
+- Ein `LayoutTemplate` ist eine Liste von Slots mit Rasterkoordinaten und Eigenschaften:
+  `bleed` (darf an den Rand), `role` (`hero` | `normal`), bevorzugte Ausrichtung.
+- Bibliothek für v1: je 3–6 Varianten für 1 bis 6 Bilder, jeweils für die volle Seite und für die
+  Restfläche unter einem Textblock (hoch 1/3, 1/2, 2/3). Dazu Spezial-Layouts: Doppelseiten-Panorama
+  (zwei verknüpfte Seiten), reine Textseite (zweispaltig), Kapitel, Karte, Statistik, Titel, Reisende.
+- Spiegelung für linke/rechte Seiten wird automatisch abgeleitet (großes Bild nach außen).
+
+### 5.2 Ablauf
+
+1. **Buchgerüst:** Titel → (Reisende) → (Übersichtskarte, Doppelseite) → (Statistik) → Einträge,
+   optional mit Kapitelseiten → Schlussseite. Die Barcode-Sperrzone der letzten Innenseite bleibt leer.
+2. **Pro Eintrag:**
+   - Bilder = alle aus `media.json` minus `excludedMedia`. Hauptbild = `heroMedia` oder das erste Bild.
+   - Erste Seite: Tageskopf + Text (gemessene Höhe, auf Rasterzeilen gerundet) + Mosaik auf der Restfläche.
+   - Passt der Text nicht auf zwei Drittel der Seite, läuft er zweispaltig auf einer Textseite weiter.
+   - Restliche Bilder werden nach Gewicht auf Folgeseiten verteilt
+     (Richtwert Bilder je Seite: kompakt 5–6, normal 3–4, großzügig 1–2). Die Reihenfolge bleibt chronologisch.
+   - Ein Eintrag ohne Bilder teilt sich die Seite mit dem nächsten Eintrag, wenn beide kompakt sind.
+3. **Template-Wahl je Seite** über eine Bewertungsfunktion (niedriger ist besser):
+   - Beschnittverlust: Abweichung Seitenverhältnis Slot ↔ Bild, gewichtet danach, ob der Fokuspunkt im Bild bleibt.
+   - dpi-Strafe: stark, wenn ein Slot unter `dpiWarn` fällt, Ausschluss unter `dpiBad`.
+   - Das Hauptbild muss im größten Slot liegen.
+   - Abwechslung: Strafe, wenn dasselbe Template auf der vorigen Seite oder Doppelseite steht.
+   - Doppelseite: Gegenüberliegende Seiten sollen nicht beide randabfallend zum Bund hin sein.
+4. **Doppelseiten-Panorama** nur für Querformate, wenn Gewicht „großzügig“ und der Fokuspunkt nicht
+   im Bundbereich (mittlere 10 %) liegt.
+5. **Auffüllen:** Am Ende wird auf mindestens `minPages` und ein Vielfaches von `pageMultiple`
+   aufgefüllt, bevorzugt durch eine Bildseite „Momente“ aus Hauptbildern, sonst Leerseiten.
+
+Die Funktion liefert pro Seite die **Rangliste** der besten Templates. Platz 1 wird verwendet, die
+übrigen sind die „Alternativen“ im Editor.
+
+### 5.3 Neuberechnung nach Änderungen
+
+- Änderungen am Eintrag (Gewicht, Hauptbild, Bild entfernt/zurückgeholt, Text) berechnen **nur die
+  Seiten dieses Eintrags** neu. Seiten anderer Einträge bleiben unverändert.
+- Hat der Eintrag manuell bearbeitete Seiten (`manual: true`), fragt der Editor einmal nach, bevor er sie ersetzt.
+- Layoutwechsel, Bildtausch und Ausschnitt auf einer Seite ändern nur diese Seite.
+- „Neu generieren“ für das ganze Buch verwirft alles (mit Bestätigung).
+
+---
+
+## 6. Editor-UX (mobile first, Referenz-Viewport 390×844)
+
+Grundsätze: einhändig bedienbar, primäre Aktionen in einem Bottom Sheet, Tippen statt Ziehen als
+Hauptweg (Ziehen ist Zusatz), Trefferflächen mindestens 44 px, jede Aktion sofort sichtbar und per
+Undo rücknehmbar.
+
+### 6.1 Start
+
+Liste der Bücher und „Neues Buch“: Trip wählen → Format → Optionen (Karte, Statistik, Kapitel,
+Tageskopf-Felder, Akzentfarbe) → Vorschlag wird erzeugt und geöffnet.
+
+### 6.2 Buchübersicht
+
+Vertikal scrollende Doppelseiten-Miniaturen, gruppiert nach Eintrag, mit mitlaufender
+Eintragsüberschrift. Kopfzeile: Seitenzahl, Warnzähler (dpi, Sperrzonen), Undo/Redo, Export.
+Jede Eintragsüberschrift hat einen Haken „geprüft“ und einen Schalter zum Ausschließen des Eintrags.
+Ein Fortschrittsbalken zeigt „x von y Einträgen geprüft“, ein Knopf springt zum nächsten
+ungeprüften Eintrag. Wird ein geprüfter Eintrag neu berechnet, fällt der Haken weg.
+Tipp auf eine Seite öffnet den Seiteneditor. Ein Hinweisbanner erscheint, wenn sich das Data-Repo
+seit dem Erzeugen geändert hat (`dataHash`).
+
+### 6.3 Seiteneditor
+
+Die Seite füllt die Breite, links/rechts wischen blättert. Umschalter Einzelseite ↔ Doppelseite
+(Doppelseite ist im Querformat Standard). Bottom Sheet mit vier Reitern:
+
+- **Layout:** Karussell der Alternativen als Miniaturen. Tipp wendet an.
+- **Bilder:** Alle Bilder des Eintrags als Leiste, markiert als „auf dieser Seite“, „auf anderer
+  Seite“, „entfernt“. Tipp auf ein Bild, dann auf einen Slot: tauschen oder einsetzen. Entfernen und
+  Zurückholen per Tipp.
+- **Eintrag:** Gewicht (dreistufiger Schalter), Hauptbild wählen, Titel und Text überschreiben.
+- **Seite:** Seite einfügen (Bildseite, Leerseite), löschen, verschieben innerhalb des Eintrags.
+
+### 6.4 Bildausschnitt
+
+Tipp auf ein Bild im Layout öffnet den Ausschnittmodus: verschieben und zoomen per Geste im Rahmen,
+dpi-Anzeige live, „Fokus hier setzen“ merkt den Fokuspunkt für künftige Layouts, optional Bildunterschrift.
+
+### 6.5 Cover
+
+Eigener Bereich: Vorschau des aufgeklappten Bogens (Rückseite | Rücken | Vorderseite). Titelbild,
+Titel/Untertitel, Miniaturstreifen an/aus, Rückentext (nur ab konfigurierter Mindest-Rückenbreite),
+Rückseite als Karte, Bild oder Fläche. Vier Eingabefelder für die Werte aus dem epubli-Coverrechner,
+mit Kurzanleitung und Link. Ohne diese Werte zeigt die Vorschau Schätzwerte, der Cover-Export ist gesperrt.
+
+### 6.6 Export
+
+Preflight-Liste mit Ampel und Sprung zur betroffenen Seite:
+
+- Seitenzahl ≥ Minimum und Vielfaches von 4
+- Bilder unter `dpiBad` (blockiert nicht, muss aber bestätigt werden)
+- Text oder wichtige Inhalte in Sperrzonen bzw. außerhalb der Sicherheitsränder
+- Cover-Maße eingetragen, Rückenbreite passt zur aktuellen Seitenzahl (Hinweis: bei geänderter Seitenzahl neu berechnen)
+- leere Slots
+
+Dann „PDF erzeugen“ → Fortschritt → Download von `innenteil.pdf` und `cover.pdf`.
+
+---
+
+## 7. Gestaltung
+
+### 7.1 Grunddesign v1
+
+- Ein Design, komplett über Tokens gesteuert (Farben, Schrift, Abstände, Kopfstil), damit weitere
+  Themes später nur neue Token-Sätze sind.
+- Wählbare Akzentfarbe. Weißer Seitengrund.
+- Schrift: eine freie geometrische Grotesk (z. B. Figtree, OFL), lokal eingebunden, kein CDN.
+  Emoji über Noto Color Emoji. Flaggen als SVG, nicht als Emoji.
+- Tageskopf: Fortschrittslinie über die Reise mit Tagesmarke, Titel, Flagge + Datum + Ort, Wetter,
+  Länder-Silhouette mit Standortpunkt (Natural Earth).
+- Typografie: deutsche Silbentrennung, keine Schusterjungen/Hurenkinder, zweispaltig bei langen Texten,
+  Seitenzahlen außen unten.
+
+### 7.2 Karten
+
+Gerendert mit MapLibre GL JS im selben Headless-Chromium, einmalig, als PNG im Buchprojekt abgelegt.
+
+- **Stil „Papier“ (Standard):** eigener, reduzierter Stil auf OSM-Vektorkacheln: warmes Off-White
+  für Land, gedecktes Blaugrau für Wasser, Geländeschummerung, wenige Beschriftungen. Route in
+  Akzentfarbe mit weißer Kontur, Verkehrsmittel als Linienart, nummerierte Etappenpunkte, optional
+  runde Foto-Marker wie im Vorbild.
+- **Stil „Satellit“ (optional):** nur mit einer Quelle, deren Lizenz den Druck erlaubt.
+- Kartentypen: Übersichtskarte als Doppelseite, Kapitelkarte (Routenabschnitt), Cover-Rückseite.
+- Auflösung: Zielmaß × 300 dpi. Doppelseiten werden als zwei Hälften gerendert (Texturgrenze von WebGL).
+- Quellenangabe (© OpenStreetMap-Mitwirkende u. a.) steht automatisch auf der Schlussseite.
+
+### 7.3 Was den Wow-Effekt bringt
+
+In v1 (Phase 5 und 6):
+
+1. **Doppelseiten-Panorama** über den Bund, mit Fokuspunkt-Schutz.
+2. **Kapitelseiten** je Land oder Woche: randabfallendes Hauptbild, große Typo, Flagge, Silhouette, Kennzahlen des Abschnitts.
+3. **Übersichtskarte als Doppelseite** mit Relief und Route.
+4. **„Die Reise in Zahlen“:** Kilometer je Tag als Balken, Verkehrsmittel-Anteile, Länder, Tage, Temperaturverlauf.
+5. **Fortschrittslinie** im Tageskopf: man sieht auf jeder Seite, wo auf der Reise man ist.
+6. **Automatischer Fokuspunkt**, damit Köpfe und Motive beim Beschnitt im Bild bleiben.
+7. **Bildunterschriften** aus `media.json`, dezent gesetzt.
+
+Später (Abschnitt 11): Zitat-Hervorhebung aus dem Text, Kapitel-Farbton aus dem Hauptbild,
+Bildindex am Buchende, weitere Themes.
+
+---
+
+## 8. Tests und Abnahme
+
+- **Unit (vitest):** Data-Repo-Parser gegen die synthetischen Fixtures, dpi-Rechnung, Template-Wahl,
+  Seitenaufteilung (inkl. 0 Bilder, 25 Bilder, sehr langer Text), Auffüllen auf Vielfache von 4,
+  Command/Undo.
+- **Render-Snapshots:** je Layout-Template ein Bildvergleich bei fester Schrift.
+- **E2E (Playwright, mobiler Viewport):** Buch anlegen → Layout wechseln → Bild entfernen →
+  Ausschnitt ändern → Undo → Export → Download.
+- **PDF-Prüfung (automatisch nach jedem Export und im CI):**
+  - Seitenmaß exakt Format + Beschnitt (Quadrat: 598,11 pt)
+  - Seitenzahl ≥ 36 und durch 4 teilbar
+  - alle Schriften eingebettet
+  - keine Transparenz (kein `SMask`, keine Alpha-Werte unter 1 in `ExtGState`)
+  - Bilder nicht unnötig neu komprimiert, Dateigröße unter 250 MB
+- **Kontaktbogen:** `pnpm contact-sheet <bookId>` rendert das ganze Buch als ein Übersichtsbild
+  (Doppelseiten nebeneinander) nach `books/<bookId>/exports/kontaktbogen.png`. Agents sehen sich
+  den Bogen nach jeder Änderung am Layout-Algorithmus oder an Seitenkomponenten selbst an und
+  vergleichen ihn mit den Mockups aus Phase 2b.
+- **Lasttest:** synthetischer Trip mit 60 Einträgen und 600 Bildern → Export auf dem Pi 5 läuft durch.
+
+---
+
+## 9. Abhängigkeiten (Lizenz und Herkunft)
+
+| Paket | Zweck | Lizenz |
+|---|---|---|
+| react, react-dom | UI | MIT |
+| vite | Build | MIT |
+| fastify | Server | MIT |
+| zod | Schemas | MIT |
+| zustand, immer | State, Undo-Patches | MIT |
+| @use-gesture/react | Touch-Gesten | MIT |
+| nanoid | IDs | MIT |
+| sharp (libvips) | Bildderivate, Fokuspunkt | Apache-2.0 (libvips LGPL-3.0, dynamisch gelinkt) |
+| playwright (Chromium) | PDF, Kartenrendering, Tests | Apache-2.0 (Chromium BSD) |
+| pdf-lib | PDFs zusammenfügen und prüfen | MIT |
+| smol-toml | Frontmatter | BSD-3-Clause |
+| markdown-it | Markdown | MIT |
+| maplibre-gl | Karten | BSD-3-Clause |
+| flag-icons | Flaggen-SVG | MIT |
+| Figtree, Noto Color Emoji | Schriften | OFL 1.1 |
+| Natural Earth | Länderumrisse | gemeinfrei |
+| OSM-Vektorkacheln (z. B. OpenFreeMap) | Kartendaten | ODbL, Namensnennung nötig |
+
+Alles von npm bzw. den offiziellen Projektseiten. Abweichungen in der Commit-Nachricht begründen.
+
+---
+
+## 10. Phasen
+
+Phase 0, 1, 2 und 2b sind strikt nacheinander. Danach können 3, 4, 5 und 6 parallel laufen, weil
+sie nur über `packages/core` (Typen) und `packages/render` (Seitenkomponente) zusammenhängen.
+Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
+
+### Phase 0 – Gerüst
+- pnpm-Workspace, TypeScript strict, ESLint, Prettier, vitest, CI (Lint, Typen, Tests).
+- `Dockerfile`, `compose.yaml`, `.env.example`, README mit Startanleitung.
+- Fixture-Generator: synthetischer Trip (12 Einträge, gemischte Bildzahlen 0–25, realistische Auflösungen, Route, mehrere Länder).
+- **Fertig, wenn:** `docker compose up` eine leere Seite ausliefert und CI grün ist.
+
+### Phase 1 – Daten und Medien
+- Data-Repo-Reader, `GET /api/trips…`, Medien-Endpunkt mit Derivaten, Pixelmaßen und Fokuspunkt, Cache.
+- **Fertig, wenn:** Die SPA listet Trips und zeigt Einträge mit Miniaturen. Parser-Tests grün. Videos und Entwürfe werden übersprungen.
+
+### Phase 2 – Durchstich Druck (höchstes Risiko zuerst)
+- `core`: Typen, Format-Presets. `render`: `<BookPage>`, Tokens, Schriften, zwei feste Layouts.
+- Druck-Route, Export-Job mit Blockrendering und Zusammenfügen, PDF-Prüfung, Kontaktbogen-Skript.
+- Offene technische Fragen aus Abschnitt 12 klären und Ergebnis im README festhalten.
+- **Fertig, wenn:** Ein hart kodiertes 40-Seiten-Buch aus den Fixtures als PDF entsteht, alle PDF-Prüfungen bestanden sind und der Export auf einem Pi 5 durchläuft.
+
+### Phase 2b – Design-Mockups (mit Abnahme durch den Nutzer)
+- Acht bis zehn Schlüsselseiten als statisches HTML in Originalgröße unter `design/mockups/`, mit
+  synthetischen Bildern und Texten: Titel, Reisende, Übersichtskarte (Doppelseite), Statistik,
+  Kapitelseite, Eintragsseite mit Tageskopf, zwei Bildseiten, Doppelseiten-Panorama, Cover-Bogen.
+- Daraus die endgültigen Theme-Tokens (Schrift, Größen, Abstände, Farben, Kopfstil) ableiten.
+- Die Mockups halten die Druck-CSS-Regeln aus Abschnitt 3.2 ein und sind am Handy ansehbar.
+- **Fertig, wenn:** Der Nutzer die Mockups abgenommen hat. Sie sind danach verbindliche Vorlage für
+  Phase 3, 5 und 6. Ohne Abnahme startet keine dieser Phasen.
+
+### Phase 3 – Auto-Layout
+- Layout-Bibliothek, Bewertungsfunktion, Seitenaufteilung, Textmessung, Buchgerüst, Auffüllen, Teil-Neuberechnung je Eintrag.
+- **Fertig, wenn:** „Neues Buch“ für den Fixture-Trip und für einen echten Trip ohne manuelle Eingriffe ein vollständiges, druckbares Buch ergibt, kein Bild unter `dpiBad` liegt und die Unit-Tests aus Abschnitt 8 grün sind.
+
+### Phase 4 – Editor
+- Buchliste, Anlegen, Übersicht, Seiteneditor mit vier Reitern, Ausschnittmodus, Commands mit Undo/Redo, Autosave.
+- Einträge ein-/ausschließen, Durchsicht-Modus mit „geprüft“-Haken, Sicherungen wiederherstellen.
+- **Fertig, wenn:** Der E2E-Ablauf aus Abschnitt 8 auf 390×844 ohne horizontales Scrollen und ohne Desktop-Eingaben durchläuft.
+
+### Phase 5 – Karten, Statistik, Kapitel
+- Kartenrendering mit Stil „Papier“, Übersichtskarte, Kapitelkarten, Länder-Silhouetten, Statistikseite, Kapitelseiten, Reisende-Seite mit optionalem Profilbild-Upload, Doppelseiten-Panorama.
+- **Fertig, wenn:** Alle Optionen aus `Book.options` schaltbar sind und im PDF korrekt erscheinen, inklusive Quellenangabe.
+
+### Phase 6 – Cover
+- Cover-Modell, Editor-Bereich, Bogen-Rendering nach eingegebenen Maßen, Sperrzone Barcode, `cover.pdf`.
+- **Fertig, wenn:** Das Cover-PDF exakt die eingegebenen Maße hat und Rücken, Beschnitt und Sperrzone in der Vorschau sichtbar sind.
+
+### Phase 7 – Preflight, Bildband, Feinschliff
+- Preflight-Ansicht, Preset Bildband 300×294 (Layouts prüfen, dpi-Schwellen), Papierwahl, Lasttest, Fehlermeldungen, Ladezustände, README für den Betrieb.
+- **Fertig, wenn:** Ein echter Trip mit 150+ Seiten am Handy bis zum Download beider PDFs durchläuft und eine Checkliste für den epubli-Upload im README steht.
+
+---
+
+## 11. Später
+
+- Originalbilder zuordnen und austauschen (eigenes Projekt, Abgleich über Aufnahmezeit/Bildähnlichkeit).
+- Weitere Themes, Zitat-Hervorhebung, Kapitel-Farbton aus dem Hauptbild, Bildindex.
+- Erkennung sehr ähnlicher Bilder als Entfern-Vorschlag.
+- Weitere Druckereien als Format-Presets.
+
+## 12. Offene Punkte (in Phase 2 klären)
+
+1. Bettet Chromium die JPEGs unverändert ein oder komprimiert es neu? Mit `pdfimages -list` prüfen. Falls neu komprimiert wird: Qualität und Dateigröße bewerten.
+2. Funktioniert `hyphens: auto` mit `lang="de"` im Headless-Chromium des Playwright-Images? Falls nicht: Trennstellen serverseitig als weiche Trennzeichen einfügen.
+3. Erzeugt irgendein verwendetes CSS-Merkmal Transparenz im PDF? Der PDF-Test aus Abschnitt 8 muss das belegen. Notlösung wäre eine Nachbearbeitung mit Ghostscript (AGPL, nur als externes Werkzeug, vorher abstimmen).
+4. Kachelquelle und Lizenz für Karten festlegen (Vektorkacheln, Schummerung, optional Satellit) und Nutzungsbedingungen für Druck prüfen.
+5. epubli-Angaben aus Abschnitt 2.1 „nicht bestätigt“ im Hilfecenter nachlesen und Presets anpassen.
+6. Speicherbedarf und Dauer des Exports auf dem Pi 5 messen, Blockgröße festlegen.
