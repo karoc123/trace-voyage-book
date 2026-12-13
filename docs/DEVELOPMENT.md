@@ -1,6 +1,6 @@
 # Entwicklung
 
-Technische Notizen für die Arbeit am Code. Betrieb und Ablauf bis epubli: [`README.md`](../README.md).
+Technische Notizen für die Arbeit am Code. Betrieb: [`README.md`](../README.md), Ablauf bis epubli: [`epubli.md`](epubli.md).
 Plan, Entscheidungen und Phasen: [`PLAN.md`](../PLAN.md), Arbeitsregeln für Agents:
 [`CLAUDE.md`](../CLAUDE.md).
 
