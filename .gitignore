@@ -14,5 +14,3 @@ fixtures/data/
 books/*
 !books/.gitkeep
 
-# Gerenderte Mockups (pnpm mockups:render)
-design/mockups/out/

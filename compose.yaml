@@ -1,18 +1,25 @@
+# Betrieb auf dem Raspberry Pi 5 (arm64) oder x86: `docker compose up -d --build`.
+# Einstellungen kommen aus `.env` (Vorlage: `.env.example`).
 services:
   book:
     build: .
     image: trace-voyage-book:local
-    ports: ['8080:8080']
+    ports: ['${TVB_PORT:-8080}:8080']
     environment:
       DATA_DIR: /data
       BOOKS_DIR: /books
       CACHE_DIR: /cache
-      # Gleichzeitige Bildjobs (sharp); 2 schont den Pi 5.
+      # Gleichzeitige Bildjobs (sharp); 2 schont den Pi 5, bei 4 GB RAM 1.
       IMAGE_CONCURRENCY: ${IMAGE_CONCURRENCY:-2}
+      # Natural Earth für Karten einmalig herunterladen (0 = nie, z. B. offline).
+      MAP_DOWNLOAD: ${MAP_DOWNLOAD:-1}
     volumes:
-      - ${TRACEVOYAGE_DATA:?Pfad zum Data-Repo}:/data:ro
+      - ${TRACEVOYAGE_DATA:?TRACEVOYAGE_DATA in .env auf den Pfad zum Data-Repo setzen}:/data:ro
       - ./books:/books
       - cache:/cache
+    # Chromium (PDF-Export) braucht mehr gemeinsamen Speicher als die 64 MB Docker-Standard.
+    shm_size: 512mb
+    init: true
     restart: unless-stopped
 volumes:
   cache:

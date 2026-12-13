@@ -1,9 +1,6 @@
-// Theme-Tokens v1 (PLAN.md 7.1, abgeleitet aus den Mockups in design/mockups, Phase 2b).
+// Theme-Tokens v1 (PLAN.md 7.1, abgeleitet aus den Design-Mockups der Phase 2b).
 // Ein Design, komplett über Tokens gesteuert: weitere Themes sind später nur neue Token-Sätze.
 // Alle Farben deckend (keine Transparenz, PLAN.md 3.2). Größen in pt, Abstände in mm.
-//
-// `design/mockups/tokens.css` wird mit `pnpm mockups:tokens` aus `tokensToCss()` erzeugt; ein Test
-// stellt sicher, dass beide übereinstimmen.
 
 export type ThemeTokens = {
   color: Record<string, string>;
@@ -125,5 +122,5 @@ export function tokensToCss(tokens: ThemeTokens = THEME_TOKENS, accent: string =
       lines.push(`  --tvb-${group}-${name}: ${value};`);
     }
   }
-  return `/* Erzeugt aus packages/render/src/tokens.ts (pnpm mockups:tokens). Nicht von Hand ändern. */\n:root {\n  --tvb-accent: ${accent};\n${lines.join('\n')}\n}\n`;
+  return `/* Erzeugt aus packages/render/src/tokens.ts. Nicht von Hand ändern. */\n:root {\n  --tvb-accent: ${accent};\n${lines.join('\n')}\n}\n`;
 }

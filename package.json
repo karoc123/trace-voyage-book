@@ -19,11 +19,7 @@
     "demo-book": "pnpm --filter @tvb/server demo-book",
     "auto-book": "pnpm --filter @tvb/server auto-book",
     "export": "pnpm --filter @tvb/server export",
-    "contact-sheet": "pnpm --filter @tvb/server contact-sheet",
-    "mockups:assets": "pnpm --filter @tvb/mockups assets",
-    "mockups:auto": "pnpm --filter @tvb/mockups auto",
-    "mockups:tokens": "pnpm --filter @tvb/mockups tokens",
-    "mockups:render": "pnpm --filter @tvb/mockups render"
+    "contact-sheet": "pnpm --filter @tvb/server contact-sheet"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

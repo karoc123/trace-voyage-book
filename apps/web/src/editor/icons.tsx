@@ -1,4 +1,4 @@
-// Strich-Icons der Editor-Mockups (design/mockups/editor/editor.js), viewBox 24.
+// Strich-Icons des Editors (nach den Mockups der Phase 2b), viewBox 24.
 
 const PATHS = {
   back: <path d="M15 5l-7 7 7 7" />,

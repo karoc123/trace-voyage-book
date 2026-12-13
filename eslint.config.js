@@ -7,16 +7,7 @@ import noPrintTransparency from './packages/render/eslint/no-print-transparency.
 
 export default tseslint.config(
   {
-    ignores: [
-      '**/dist/',
-      '**/node_modules/',
-      'fixtures/data/',
-      'books/',
-      '.cache/',
-      'coverage/',
-      'design/mockups/out/',
-      'design/mockups/assets/map/karten.js',
-    ],
+    ignores: ['**/dist/', '**/node_modules/', 'fixtures/data/', 'books/', '.cache/', 'coverage/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -39,11 +30,6 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules,
-  },
-  {
-    // Design-Mockups: kleine Browser-Skripte ohne Build (Phase 2b).
-    files: ['design/mockups/**/*.js'],
-    languageOptions: { globals: { ...globals.browser }, sourceType: 'script' },
   },
   {
     // Druck-CSS und Seitenkomponenten: keine Transparenz (PLAN.md 3.2).

@@ -2,7 +2,6 @@ packages:
   - packages/*
   - apps/*
   - fixtures
-  - design/mockups
 
 # Pakete, deren Install-Skripte laufen dürfen (pnpm 10 blockiert sie sonst).
 onlyBuiltDependencies:

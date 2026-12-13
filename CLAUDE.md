@@ -9,14 +9,13 @@ Maßgeblich ist `PLAN.md`: Entscheidungen, Architektur, Phasen und Abnahmekriter
   eigenmächtig ändern, sondern nachfragen.
 - Commits direkt auf `main`, mindestens einer je Phase, nur mit grünem Lint, Typcheck und Tests.
   Kein Force-Push.
-- Nach Änderungen an Layout-Algorithmus oder Seitenkomponenten den Kontaktbogen rendern, ansehen
-  und mit `design/mockups/` vergleichen.
-- Phasen 3, 5 und 6 starten erst, wenn die Mockups aus Phase 2b abgenommen sind.
+- Nach Änderungen an Layout-Algorithmus oder Seitenkomponenten den Kontaktbogen rendern und
+  ansehen; nach Druckänderungen `pnpm --filter @tvb/server check-edges <pdf>` laufen lassen.
 
 ## Leitplanken
 
 - Keine Secrets in Code, Commits, Logs oder Ausgaben.
-- Tests, Fixtures und Mockups nur mit synthetischen Daten. Keine echten Reisefotos oder -texte im Repo.
+- Tests und Fixtures nur mit synthetischen Daten. Keine echten Reisefotos oder -texte im Repo.
 - Neue Abhängigkeit: Lizenz und Herkunft in der Commit-Nachricht nennen, Tabelle in `PLAN.md`
   Abschnitt 9 ergänzen.
 - Das Data-Repo wird nur gelesen, nie verändert.

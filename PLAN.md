@@ -911,3 +911,15 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   (`applyBookOptions`), bleiben Eintragsseiten stehen und das Kapitelbild kann dort noch einmal
   vorkommen (Neu generieren behebt es); Barcode-Lage weiter Annahme (epubli-Vorlage); Coverrechner-
   Werte der Kroatien-Probe sind die aus Phase 6, nicht neu bei epubli abgefragt; Pi-5-Messung.
+
+### Notizen nach Phase 7 (Druckränder, Aufräumen für den Pi)
+- **Weiße Ränder im Innenteil:** Der Steg von 12 mm am Bund rechter Seiten (wenn die linke Seite
+  schon in den Bund lief) ist entfallen; Bildseiten laufen auf beiden Seiten in den Bund. Der
+  Haarstrich rechts/unten kam aus Chromium (Seitenfläche auf ganze CSS-px gerastet, Clip aufs
+  exakte mm-Maß); der Merger skaliert jetzt auf die tatsächlich bemalte Fläche. Prüfung:
+  `pnpm --filter @tvb/server check-edges <pdf>` (braucht `pdftoppm`).
+- **Cover:** Akzentlinie über Rückseite und Rücken entfernt; Bildstreifen aus gleich großen
+  Quadraten bis zur Beschnittkante, im Einschlag daneben läuft das Band als Hintergrund.
+- **Mockups entfernt:** `design/mockups/` (Phase 2b, samt `pnpm mockups:*` und Paket
+  `@tvb/mockups`) ist aus dem Repo genommen; die Seitenkomponenten sind längst die Referenz.
+  Der Stand bleibt in der Git-Historie (bis Commit `f1ad3aa`).
