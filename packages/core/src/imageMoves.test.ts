@@ -1,10 +1,19 @@
 // Bildzahl einer Bildseite ändern (weniger / mehr Bilder) mit synthetischen Daten.
 
 import { describe, expect, it } from 'vitest';
-import { buildAutoBook, entryImages, pageImageSlots, relayoutEntry } from './autoBook.ts';
+import {
+  buildAutoBook,
+  entryImages,
+  isFillerPage,
+  manualEntryPages,
+  pageImageSlots,
+  relayoutEntry,
+  settledPageCount,
+} from './autoBook.ts';
 import { BookSchema, type Book, type Page } from './book.ts';
 import { getFormat, pageCountIssues, pageSizeMm } from './formats.ts';
 import { fewerImagesOption, pullImageCheck, pullImageToPage, removeImageFromPage } from './imageMoves.ts';
+import { insertPage } from './pageOps.ts';
 import type { TripDetail, TripEntry } from './trip.ts';
 
 const quadrat = getFormat('epubli-quadrat-205');
@@ -270,5 +279,55 @@ describe('Neusetzen nach Bildverschiebungen', { timeout: 30_000 }, () => {
     expectComplete(re, id);
     // Gleiche Seiten wie im frischen Vorschlag
     expect(placed(re, id)).toEqual(placed(relayoutEntry(book, trip, id), id));
+  });
+});
+
+describe('Seitenzahl vorab', { timeout: 30_000 }, () => {
+  /** Letzte Bildseite eines Eintrags mit mindestens drei Bildern: „ein Bild weniger“ braucht eine neue Seite. */
+  const lastPhotoPage = (b: Book) =>
+    b.pages.find(
+      (p, i) => p.layoutId === 'auto-photos' && pageImageSlots(p).length >= 3 && b.pages[i + 1]?.entryId !== p.entryId,
+    )!;
+
+  it('entspricht der fertigen Seitenfolge', () => {
+    expect(settledPageCount(book.pages, quadrat)).toBe(book.pages.length);
+    for (const p of book.pages.filter((x) => x.layoutId === 'auto-photos')) {
+      const opt = fewerImagesOption(book, trip, p.id);
+      if (!opt) continue;
+      expect(opt.pages, `${p.id} → ${opt.target.kind}`).toBe(removeImageFromPage(book, trip, p.id, opt).pages.length);
+    }
+  });
+
+  it('kündigt den Sprung auf das nächste Vielfache an, wenn keine Füllseite mehr frei ist', () => {
+    // Füllseiten mit eingefügten Leerseiten aufbrauchen, bis das Buch genau voll ist.
+    let full = book;
+    for (let i = 0; i < 8 && full.pages.some(isFillerPage); i++) {
+      const before = full.pages.find((p) => p.entryId)!;
+      full = insertPage(full, trip, before.id, 'blank');
+    }
+    expect(full.pages.some(isFillerPage)).toBe(false);
+    const page = lastPhotoPage(full);
+    const opt = fewerImagesOption(full, trip, page.id)!;
+    expect(opt.target).toEqual({ kind: 'new' });
+    expect(opt.pages).toBe(full.pages.length + quadrat.pageMultiple);
+    const next = removeImageFromPage(full, trip, page.id, opt);
+    expect(next.pages.length).toBe(opt.pages);
+    valid(next);
+  });
+});
+
+describe('Manuelle Seiten eines Eintrags', { timeout: 30_000 }, () => {
+  it('zählt nur die von Hand angepassten Seiten dieses Eintrags', () => {
+    const page = pageWithRoomAfter(book);
+    const id = page.entryId!;
+    expect(manualEntryPages(book, id)).toBe(0);
+    const opt = fewerImagesOption(book, trip, page.id)!;
+    const moved = removeImageFromPage(book, trip, page.id, opt);
+    // Quelle und Zielseite
+    expect(manualEntryPages(moved, id)).toBe(2);
+    const other = trip.entries.find((e) => e.id !== id)!.id;
+    expect(manualEntryPages(moved, other)).toBe(0);
+    // Neusetzen ersetzt sie
+    expect(manualEntryPages(relayoutEntry(moved, trip, id), id)).toBe(0);
   });
 });

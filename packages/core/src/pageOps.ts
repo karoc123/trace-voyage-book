@@ -19,7 +19,9 @@ export function isFixedPage(page: Page): boolean {
 /**
  * Fügt nach `afterPageId` eine Seite ein: `image` = randabfallendes Einzelbild (Hauptbild des
  * Eintrags der Nachbarseite, im Editor tauschbar), `blank` = Leerseite. Die neue Seite gilt als
- * manuell (bleibt bei „Eintrag neu setzen“ unberührt, wird nicht als Füllseite entfernt).
+ * manuell und wird nicht als Füllseite entfernt. Beim Neusetzen eines Eintrags (`relayoutEntry`)
+ * bleibt sie aber NICHT erhalten: Die Bildseite gehört zum Eintrag und wird wie alle seine Seiten
+ * (auch manuelle) durch den neuen Vorschlag ersetzt. Nur die Leerseite gehört zu keinem Eintrag.
  */
 export function insertPage(book: Book, trip: TripDetail, afterPageId: string, kind: InsertKind): Book {
   const at = book.pages.findIndex((p) => p.id === afterPageId);

@@ -26,6 +26,7 @@ import {
   isImagePage,
   pageImageSlots,
   rankImagePage,
+  settledPageCount,
   settlePages,
   UNUSABLE_SCORE,
   type ImagePageLayout,
@@ -54,6 +55,11 @@ export type FewerImagesOption = {
   /** Rangliste für die verbleibenden Bilder (Rahmen je bisheriger Slot-ID). */
   alternatives: PageAlternative[];
   target: FewerTarget;
+  /**
+   * Seitenzahl des Buches danach. Eine neue Bildseite kann eine Füllseite ersetzen (gleich viele
+   * Seiten) oder das Buch auf das nächste Vielfache wachsen lassen (z. B. 40 → 44).
+   */
+  pages: number;
 };
 
 const entryOf = (media: string) => media.slice(0, media.indexOf('/'));
@@ -224,14 +230,19 @@ export function fewerImagesOption(
       return { rank, score: g.score, signature: g.signature, frames, worstDpi: g.worstDpi };
     });
   if (alternatives.length === 0) return null;
-  return {
-    media: victim[1],
-    slotId: victim[0],
-    count: rest.length,
-    alternatives,
-    target: fewerTarget(book, trip, index, victim[1], opts),
-  };
+  const target = fewerTarget(book, trip, index, victim[1], opts);
+  const pages =
+    target.kind === 'new'
+      ? settledPageCount(
+          [...book.pages.slice(0, index + 1), NEW_PAGE, ...book.pages.slice(index + 1)],
+          getFormat(book.formatId),
+        )
+      : book.pages.length;
+  return { media: victim[1], slotId: victim[0], count: rest.length, alternatives, target, pages };
 }
+
+/** Platzhalter für die neue Bildseite bei der Vorab-Berechnung der Seitenzahl. */
+const NEW_PAGE: Page = { id: '', kind: 'entry', layoutId: 'auto-photos', slots: {}, manual: true };
 
 function fewerTarget(book: Book, trip: TripDetail, index: number, media: string, opts: LayoutOptions): FewerTarget {
   const page = book.pages[index]!;

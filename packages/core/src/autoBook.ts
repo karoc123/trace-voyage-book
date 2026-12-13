@@ -1030,6 +1030,27 @@ export function isFillerPage(p: Page): boolean {
 }
 
 /**
+ * Seitenzahl, die `settlePages` aus dieser Seitenfolge macht: Seiten ohne die Füllseiten direkt
+ * vor dem Schluss, aufgerundet auf Mindestseiten und Vielfaches (z. B. 4). Für Vorab-Hinweise im
+ * Editor („das Buch wächst von 40 auf 44 Seiten“).
+ */
+export function settledPageCount(pages: readonly Page[], format: FormatPreset): number {
+  const closingAt = pages.findIndex((p) => p.kind === 'closing');
+  const end = closingAt >= 0 ? closingAt : pages.length;
+  let start = end;
+  while (start > 0 && isFillerPage(pages[start - 1]!)) start--;
+  return targetPageCount(format, pages.length - (end - start));
+}
+
+/**
+ * Von Hand angepasste Seiten eines Eintrags (`manual`). `relayoutEntry` ersetzt beim Neusetzen alle
+ * Seiten des Eintrags, auch diese – der Editor fragt deshalb vorher nach.
+ */
+export function manualEntryPages(book: Pick<Book, 'pages'>, entryId: string): number {
+  return book.pages.filter((p) => p.entryId === entryId && p.manual).length;
+}
+
+/**
  * Bringt eine geänderte Seitenfolge wieder in Ordnung: Füllseiten direkt vor dem Schluss so
  * anpassen, dass Mindestseiten und Vielfaches von 4 stimmen (Leerseiten zuerst entfernen, die
  * Momente-Seite zuletzt), frei berechnete Seiten spiegeln, die gegenüber `old` die Seite gewechselt
