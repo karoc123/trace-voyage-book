@@ -856,8 +856,7 @@ export function relayoutEntry(book: Book, trip: TripDetail, entryId: string, opt
   const plan = planEntry(ctx, entry);
   if (plan) {
     // Seitenzahl wie im ganzen Buch: Kosten des Eintrags plus nötige Füllseiten
-    const isFill = (p: Page) => p.kind === 'blank' && (p.layoutId === 'blank' || p.layoutId === 'auto-moments');
-    const others = kept.filter((p) => !isFill(p)).length;
+    const others = kept.filter((p) => !isFillerPage(p)).length;
     let best = bestOption(plan);
     let bestCost = Infinity;
     for (const [photo, layout] of plan.options) {
@@ -871,30 +870,41 @@ export function relayoutEntry(book: Book, trip: TripDetail, entryId: string, opt
     buildEntryPages(ctx, b, plan, best);
   }
 
-  // Füllseiten vor dem Schluss anpassen (Mindestseiten, Vielfaches von 4)
-  const isFiller = (p: Page) => p.kind === 'blank' && (p.layoutId === 'blank' || p.layoutId === 'auto-moments');
-  let rest = kept.slice(at);
-  const closingAt = rest.findIndex((p) => p.kind === 'closing');
-  const tail = closingAt >= 0 ? rest.slice(closingAt) : [];
-  rest = closingAt >= 0 ? rest.slice(0, closingAt) : rest;
+  return { ...book, pages: settlePages([...b.pages, ...kept.slice(at)], old, ctx.format) };
+}
+
+/** Automatische Füllseite (Leerseite oder Momente-Seite), die der Seitenausgleich anpassen darf. */
+export function isFillerPage(p: Page): boolean {
+  return p.kind === 'blank' && !p.manual && (p.layoutId === 'blank' || p.layoutId === 'auto-moments');
+}
+
+/**
+ * Bringt eine geänderte Seitenfolge wieder in Ordnung: Füllseiten direkt vor dem Schluss so
+ * anpassen, dass Mindestseiten und Vielfaches von 4 stimmen (Leerseiten zuerst entfernen, die
+ * Momente-Seite zuletzt), frei berechnete Seiten spiegeln, die gegenüber `old` die Seite gewechselt
+ * haben, und IDs vergeben (vorhandene bleiben).
+ */
+export function settlePages(pages: Page[], old: Page[], format: FormatPreset): Page[] {
+  const pageW = pageSizeMm(format).w;
+  const closingAt = pages.findIndex((p) => p.kind === 'closing');
+  const head = closingAt >= 0 ? pages.slice(0, closingAt) : [...pages];
+  const tail = closingAt >= 0 ? pages.slice(closingAt) : [];
   const fillers: Page[] = [];
-  while (rest.length > 0 && isFiller(rest.at(-1)!)) fillers.unshift(rest.pop()!);
-  const content = b.pages.length + rest.length + tail.length;
-  const need = targetPageCount(ctx.format, content) - content;
-  // Leerseiten zuerst entfernen, die Momente-Seite zuletzt
+  while (head.length > 0 && isFillerPage(head.at(-1)!)) fillers.unshift(head.pop()!);
+  const content = head.length + tail.length;
+  const need = targetPageCount(format, content) - content;
   while (fillers.length > need) {
     const blank = fillers.findLastIndex((p) => p.layoutId === 'blank');
     fillers.splice(blank >= 0 ? blank : fillers.length - 1, 1);
   }
   while (fillers.length < need) fillers.push({ id: '', kind: 'blank', layoutId: 'blank', slots: {}, manual: false });
 
-  // Seiten, die die Seite gewechselt haben (links ↔ rechts), spiegeln
-  const start = b.pages.length;
-  const moved = [...rest, ...fillers, ...tail].map((p, k) => {
-    const oldIndex = old.indexOf(p);
-    return oldIndex >= 0 && (start + k - oldIndex) % 2 !== 0 ? mirrorPage(p, ctx.page.w) : p;
+  const oldIndex = new Map(old.map((p, i) => [p, i]));
+  const moved = [...head, ...fillers, ...tail].map((p, k) => {
+    const was = oldIndex.get(p);
+    return was !== undefined && (k - was) % 2 !== 0 ? mirrorPage(p, pageW) : p;
   });
-  return { ...book, pages: renumber([...b.pages, ...moved], old) };
+  return renumber(moved, old);
 }
 
 /** Vergibt IDs neu, behält aber vorhandene IDs unveränderter Seiten. */

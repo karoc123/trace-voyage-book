@@ -1,0 +1,191 @@
+// Editor-Zustand (zustand, vanilla): geladenes Buch, Trip, Layout-Kontext, Undo-Verlauf,
+// Speicherzustand und Toast. Die React-Seite liest ihn über `useEditor` (siehe `useEditor.ts`).
+
+import { createStore } from 'zustand/vanilla';
+import {
+  layoutOptionsFromContext,
+  mediaIndex,
+  type Book,
+  type LayoutContext,
+  type MediaItem,
+  type TripDetail,
+} from '@tvb/core';
+import type { SaveResult, VersionedBook } from '../api.ts';
+import { Autosaver, type AutosaveDeps, type SaveStatus } from './autosave.ts';
+import type { Command, EditorContext } from './commands.ts';
+import { closeGroup, commit, EMPTY_HISTORY, redo, undo, type History } from './history.ts';
+
+export type Toast = { id: number; text: string; undo: boolean };
+
+export type EditorApi = {
+  book: (id: string) => Promise<VersionedBook>;
+  trip: (id: string) => Promise<TripDetail>;
+  layoutContext: (id: string) => Promise<LayoutContext>;
+  saveBook: (book: Book, ifMatch: string | null) => Promise<SaveResult>;
+};
+
+export type EditorState = {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  error: string | null;
+  bookId: string | null;
+  book: Book | null;
+  trip: TripDetail | null;
+  ctx: EditorContext | null;
+  media: ReadonlyMap<string, MediaItem & { entryId: string }>;
+  history: History;
+  save: SaveStatus;
+  toast: Toast | null;
+
+  open: (bookId: string) => Promise<void>;
+  /** Führt einen Befehl aus; `false`, wenn er nichts geändert hat. */
+  run: (cmd: Command, opts?: { toast?: boolean }) => boolean;
+  undo: () => void;
+  redo: () => void;
+  /** Ende einer Geste: die nächste Änderung wird ein eigener Undo-Schritt. */
+  endGesture: () => void;
+  /** Fassung vom Server übernehmen (Neu laden, Sicherung, Neu generieren); Verlauf beginnt neu. */
+  replace: (v: VersionedBook, toast?: string) => void;
+  /** Konflikt: Server-Fassung laden, eigene Änderungen verwerfen. */
+  reload: () => Promise<void>;
+  /** Konflikt: eigene Fassung trotzdem speichern. */
+  keepMine: () => Promise<boolean>;
+  /** Sofort speichern (vor dem Export). */
+  flush: () => Promise<boolean>;
+  showToast: (text: string, undo?: boolean) => void;
+  dismissToast: () => void;
+  close: () => void;
+};
+
+export type EditorStoreDeps = {
+  api: EditorApi;
+  autosave?: Omit<AutosaveDeps, 'save' | 'onStatus'>;
+};
+
+export function createEditorStore(deps: EditorStoreDeps) {
+  let saver: Autosaver | null = null;
+  let toastId = 0;
+  let openSeq = 0;
+
+  const store = createStore<EditorState>()((set, get) => {
+    const apply = (book: Book, history: History, toast: Toast | null) => {
+      set({ book, history, toast });
+      saver?.change(book);
+    };
+
+    return {
+      status: 'idle',
+      error: null,
+      bookId: null,
+      book: null,
+      trip: null,
+      ctx: null,
+      media: new Map(),
+      history: EMPTY_HISTORY,
+      save: { state: 'saved', etag: null },
+      toast: null,
+
+      open: async (bookId) => {
+        if (get().bookId === bookId && get().status !== 'error') return;
+        const seq = ++openSeq;
+        saver?.dispose();
+        saver = null;
+        set({ status: 'loading', bookId, error: null, book: null, trip: null, ctx: null, history: EMPTY_HISTORY });
+        try {
+          const [{ book, etag }, layoutCtx] = await Promise.all([
+            deps.api.book(bookId),
+            deps.api.layoutContext(bookId),
+          ]);
+          const trip = await deps.api.trip(book.tripId);
+          if (seq !== openSeq) return;
+          saver = new Autosaver(
+            {
+              ...deps.autosave,
+              save: (b, ifMatch) => deps.api.saveBook(b, ifMatch),
+              onStatus: (save) => set({ save }),
+            },
+            book,
+            etag,
+          );
+          set({
+            status: 'ready',
+            book,
+            trip,
+            ctx: { trip, layout: layoutOptionsFromContext(layoutCtx) },
+            media: mediaIndex(trip),
+            history: EMPTY_HISTORY,
+            save: { state: 'saved', etag },
+            toast: null,
+          });
+        } catch (err) {
+          if (seq !== openSeq) return;
+          set({ status: 'error', error: err instanceof Error ? err.message : String(err) });
+        }
+      },
+
+      run: (cmd, opts = {}) => {
+        const { book, history } = get();
+        if (!book) return false;
+        const step = commit(book, history, cmd.label, cmd.recipe, cmd.group);
+        if (!step) return false;
+        const toast = opts.toast === false ? get().toast : { id: ++toastId, text: cmd.label, undo: true };
+        apply(step.book, step.history, toast);
+        return true;
+      },
+
+      undo: () => {
+        const { book, history } = get();
+        const step = book ? undo(book, history) : null;
+        if (step)
+          apply(step.book, step.history, { id: ++toastId, text: `Rückgängig: ${step.change.label}`, undo: false });
+      },
+
+      redo: () => {
+        const { book, history } = get();
+        const step = book ? redo(book, history) : null;
+        if (step)
+          apply(step.book, step.history, { id: ++toastId, text: `Wiederholt: ${step.change.label}`, undo: false });
+      },
+
+      endGesture: () => set({ history: closeGroup(get().history) }),
+
+      replace: ({ book, etag }, toast) => {
+        saver?.reset(book, etag);
+        set({
+          book,
+          history: EMPTY_HISTORY,
+          save: { state: 'saved', etag },
+          toast: toast ? { id: ++toastId, text: toast, undo: false } : null,
+        });
+      },
+
+      reload: async () => {
+        const id = get().bookId;
+        if (!id) return;
+        const v = await deps.api.book(id);
+        get().replace(v, 'Fassung vom Server geladen');
+      },
+
+      keepMine: async () => (saver ? saver.keepMine() : true),
+
+      flush: async () => (saver ? saver.flush() : true),
+
+      showToast: (text, undoable = false) => set({ toast: { id: ++toastId, text, undo: undoable } }),
+
+      dismissToast: () => set({ toast: null }),
+
+      close: () => {
+        saver?.dispose();
+        saver = null;
+        openSeq++;
+        set({ status: 'idle', bookId: null, book: null, trip: null, ctx: null, history: EMPTY_HISTORY });
+      },
+    };
+  });
+
+  return Object.assign(store, {
+    /** Ungespeicherte Änderungen (für `beforeunload`). */
+    isDirty: () => !!saver && (saver.dirty || saver.state === 'saving' || saver.state === 'conflict'),
+  });
+}
+
+export type EditorStore = ReturnType<typeof createEditorStore>;

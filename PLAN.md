@@ -492,8 +492,8 @@ Bildindex am Buchende, weitere Themes.
 | vite | Build | MIT |
 | fastify | Server | MIT |
 | zod | Schemas | MIT |
-| zustand, immer | State, Undo-Patches | MIT |
-| @use-gesture/react | Touch-Gesten | MIT |
+| zustand 5.1 (npm, github.com/pmndrs/zustand), immer 11.2 (npm, github.com/immerjs/immer) | State, Undo-Patches | MIT |
+| @use-gesture/react 10.3 (npm, github.com/pmndrs/use-gesture) | Touch-Gesten | MIT |
 | nanoid | IDs | MIT |
 | sharp (libvips) | Bildderivate, Fokuspunkt | Apache-2.0 (libvips LGPL-3.0, dynamisch gelinkt) |
 | playwright 1.66.0 (exakt, passend zum Docker-Image; Chromium per `playwright install chromium`) | PDF, Kontaktbogen, später Karten und Tests | Apache-2.0 (Chromium BSD) |

@@ -13,8 +13,11 @@
   "dependencies": {
     "@tvb/core": "workspace:*",
     "@tvb/render": "workspace:*",
+    "@use-gesture/react": "^10.3.1",
+    "immer": "^11.2.14",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
