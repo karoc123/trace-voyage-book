@@ -12,3 +12,7 @@ export * from './textParts.ts';
 export * from './emoji.ts';
 export * from './placements.ts';
 export * from './demoBook.ts';
+export * from './countries.ts';
+export * from './tripFacts.ts';
+export * from './mosaic.ts';
+export * from './autoBook.ts';

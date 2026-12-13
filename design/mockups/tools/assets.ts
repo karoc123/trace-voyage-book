@@ -4,7 +4,7 @@
 // eingerechnet (PLAN.md 3.2). Aufruf: pnpm mockups:assets
 
 import { mkdir, writeFile } from 'node:fs/promises';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import { mockupsDir } from './paths.ts';
 import {
   camperVan,
@@ -421,7 +421,7 @@ async function grainAndEncode(svg: string, w: number, h: number, seed: number) {
     .removeAlpha();
 }
 
-async function darkBottom(src: sharp.Sharp, w: number, h: number) {
+async function darkBottom(src: Sharp, w: number, h: number) {
   const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.62"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#d)"/></svg>`;
   return sharp(await src.toBuffer())
     .composite([{ input: Buffer.from(overlay) }])

@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // Rendert alle Mockups als PNG (und auf Wunsch als ein PDF) – zum Ansehen am Handy.
 //
 //   pnpm mockups:render                       → design/mockups/out/*.png

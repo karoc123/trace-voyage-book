@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   BookSchemaError,
@@ -15,6 +17,13 @@ import type { DataRepoReader } from '../data/reader.ts';
 const BOOK_BODY_LIMIT = 20 * 1024 * 1024;
 
 type IdParams = { Params: { id: string } };
+
+const ASSET_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
 
 function handleError(reply: FastifyReply, err: unknown) {
   if (err instanceof BookNotFoundError) return reply.code(404).send({ error: 'Buch nicht gefunden' });
@@ -65,6 +74,20 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
     try {
       await store.remove(request.params.id);
       return reply.code(204).send();
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  // Erzeugte Dateien (Karten des Auto-Layouts) unter books/<id>/assets/.
+  app.get<{ Params: { id: string; file: string } }>('/api/books/:id/assets/:file', async (request, reply) => {
+    try {
+      const file = store.assetPath(request.params.id, request.params.file);
+      const type = file ? ASSET_TYPES[path.extname(file).toLowerCase()] : undefined;
+      if (!file || !type) return reply.code(404).send({ error: 'Datei nicht gefunden' });
+      const data = await readFile(file).catch(() => null);
+      if (!data) return reply.code(404).send({ error: 'Datei nicht gefunden' });
+      return reply.type(type).header('cache-control', 'no-cache').send(data);
     } catch (err) {
       return handleError(reply, err);
     }

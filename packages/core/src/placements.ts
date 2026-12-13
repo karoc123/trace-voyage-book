@@ -3,12 +3,21 @@
 import type { Book } from './book.ts';
 import { getFormat, pageSide } from './formats.ts';
 import { dpiLevel, fitImage, type DpiLevel } from './imageFit.ts';
-import { getLayout, imageFitFrameMm } from './layouts.ts';
+import { imageFitFrameMm, pageLayout } from './layouts.ts';
 import type { MediaItem, TripDetail } from './trip.ts';
 
-/** Bilder eines Trips nach Schlüssel `<entryId>/<name>` (wie in `Book.media` und Bild-Slots). */
+/** Schlüssel des Titelbilds im Trip-Verzeichnis: `/<name>` (leere Eintrags-ID). */
+export function tripMediaKey(name: string): string {
+  return `/${name}`;
+}
+
+/**
+ * Bilder eines Trips nach Schlüssel `<entryId>/<name>` (wie in `Book.media` und Bild-Slots). Das
+ * Titelbild des Trips steht unter `/<name>` mit leerer `entryId`.
+ */
 export function mediaIndex(trip: TripDetail): Map<string, MediaItem & { entryId: string }> {
   const map = new Map<string, MediaItem & { entryId: string }>();
+  if (trip.titleImage) map.set(tripMediaKey(trip.titleImage.name), { ...trip.titleImage, entryId: '' });
   for (const entry of trip.entries) {
     for (const m of entry.media) map.set(`${entry.id}/${m.name}`, { ...m, entryId: entry.id });
   }
@@ -34,7 +43,7 @@ export function imagePlacements(
   const placements: Placement[] = [];
   const problems: PlacementProblem[] = [];
   book.pages.forEach((page, pageIndex) => {
-    const layout = getLayout(page.layoutId);
+    const layout = pageLayout(page);
     if (!layout) {
       problems.push({ pageIndex, slotId: '', problem: 'layout-unknown' });
       return;

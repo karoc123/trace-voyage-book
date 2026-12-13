@@ -9,6 +9,7 @@
 // Seiten wird automatisch gespiegelt. `bleed` zieht die genannten Kanten bis an den Seitenrand
 // inklusive Beschnitt.
 
+import type { Page } from './book.ts';
 import type { FormatPreset } from './formats.ts';
 import { pageSizeMm } from './formats.ts';
 
@@ -18,8 +19,10 @@ export type Side = 'left' | 'right';
 
 export type LayoutSlot = {
   id: string;
-  kind: 'image' | 'text' | 'entryHeader';
+  kind: 'image' | 'text' | 'entryHeader' | 'map';
   grid: GridRect;
+  /** Frei berechneter Rahmen (Seitenkoordinaten inkl. Beschnitt); hat Vorrang vor `grid`/`bleed`. */
+  frame?: RectMm;
   bleed?: Edge[];
   /** Nur Text: Spaltenzahl. */
   columns?: 1 | 2;
@@ -36,6 +39,8 @@ export type LayoutTemplate = {
   slots: LayoutSlot[];
   /** Seitenzahl außen unten zeigen (wenn im Buch eingeschaltet). */
   pageNumber: boolean;
+  /** Slots kommen aus `page.frames` (Auto-Layout), nicht aus `slots`. */
+  dynamic?: boolean;
 };
 
 export const GRID = { cols: 12, rows: 12, gutterMm: 2 } as const;
@@ -142,6 +147,14 @@ const LAYOUT_LIST: LayoutTemplate[] = [
       { id: `img${r * 2 + 2}`, kind: 'image' as const, grid: { col: 6, row: r * 4, cols: 6, rows: 4 } },
     ]),
   },
+  // Frei berechnete Layouts des Auto-Layouts (Mosaik-Engine); Rahmen stehen in `page.frames`.
+  { id: 'auto-title', label: 'Titelseite (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-stats', label: 'Reise in Zahlen (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-map', label: 'Übersichtskarte (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-day', label: 'Tagesauftakt mit Mosaik (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-text', label: 'Tageskopf und Text (frei)', pageNumber: true, slots: [], dynamic: true },
+  { id: 'auto-photos', label: 'Bildmosaik (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-closing', label: 'Schlussseite (frei)', pageNumber: false, slots: [], dynamic: true },
   {
     id: 'panorama-left',
     label: 'Panorama über die Doppelseite (links)',
@@ -164,6 +177,30 @@ export function getLayout(id: string): LayoutTemplate | undefined {
 
 export type RectMm = { x: number; y: number; w: number; h: number };
 
+/**
+ * Layout einer konkreten Seite: Raster-Layouts direkt aus der Bibliothek, frei berechnete Layouts
+ * mit Slots aus `page.frames` (Art aus dem Slot-Typ).
+ */
+export function pageLayout(page: Pick<Page, 'layoutId' | 'slots' | 'frames'>): LayoutTemplate | undefined {
+  const base = getLayout(page.layoutId);
+  if (!base?.dynamic) return base;
+  const slots: LayoutSlot[] = [];
+  for (const [id, f] of Object.entries(page.frames ?? {})) {
+    const type = page.slots[id]?.type;
+    const kind: LayoutSlot['kind'] =
+      type === 'text' ? 'text' : type === 'entryHeader' ? 'entryHeader' : type === 'map' ? 'map' : 'image';
+    const slot: LayoutSlot = {
+      id,
+      kind,
+      grid: { col: 0, row: 0, cols: 12, rows: 12 },
+      frame: { x: f.x, y: f.y, w: f.w, h: f.h },
+    };
+    if (f.columns) slot.columns = f.columns;
+    slots.push(slot);
+  }
+  return { ...base, slots };
+}
+
 /** Satzspiegel einer Seite in Seitenkoordinaten (Ursprung oben links an der Beschnittkante). */
 export function contentBoxMm(format: FormatPreset, side: Side): RectMm {
   const { bleedMm: b, safeMm: s, trimMm: t } = format;
@@ -173,6 +210,7 @@ export function contentBoxMm(format: FormatPreset, side: Side): RectMm {
 
 /** Rahmen eines Slots in mm, Seitenkoordinaten inklusive Beschnitt. */
 export function slotFrameMm(format: FormatPreset, slot: LayoutSlot, side: Side): RectMm {
+  if (slot.frame) return slot.frame;
   const box = contentBoxMm(format, side);
   const g = GRID.gutterMm;
   const cellW = (box.w - (GRID.cols - 1) * g) / GRID.cols;

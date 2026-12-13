@@ -2,6 +2,7 @@
 //
 //   books/<bookId>/book.json
 //   books/<bookId>/backups/book-<Zeitstempel>.json   (die letzten zehn)
+//   books/<bookId>/assets/<Datei>                    (erzeugte Karten, Auto-Layout)
 //
 // Geschrieben wird immer das ganze Dokument, atomar (temporäre Datei + rename). Gelöschte Bücher
 // werden nach `books/.trash/` verschoben statt endgültig entfernt.
@@ -54,6 +55,17 @@ export class BookStore {
 
   private bookFile(id: string): string {
     return path.join(this.dir(id), 'book.json');
+  }
+
+  /** Erzeugte Dateien des Buchs (Übersichtskarte, Locator-Karten), PLAN.md 7.2. */
+  assetsDir(id: string): string {
+    return path.join(this.dir(id), 'assets');
+  }
+
+  /** Pfad einer Asset-Datei oder `null`, wenn der Name unzulässig ist. */
+  assetPath(id: string, file: string): string | null {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(file) || file.includes('..')) return null;
+    return path.join(this.assetsDir(id), file);
   }
 
   private backupsDir(id: string): string {

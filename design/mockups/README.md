@@ -8,6 +8,34 @@ Beispiel und Jonas Testmann) ist erfunden. Die Bilder werden prozedural erzeugt 
 die Karte ist eine erfundene Küste als statisches SVG (`tools/map.ts`). Es gibt keine echten Fotos,
 keine Kacheln und keine Netzwerkzugriffe.
 
+## Überarbeitung: dichtes Auto-Layout
+
+Die erste Fassung war nicht abgenommen: zu wenige Bilder je Seite, überwiegend Querformat-Layouts,
+obwohl Handyfotos meist Hochformat sind. Der Abschnitt **Auto-Layout (dicht)** oben in `index.html`
+zeigt deshalb ein ganzes Buch, das die Regel-Engine `buildAutoBook` (`packages/core/src/autoBook.ts`)
+aus einer synthetischen Reise erzeugt und `BookPage` aus `packages/render` rendert – also genau der
+Druckpfad, nicht handgesetztes HTML. Die Seiten 01–11 bleiben als Gestaltungsreferenz für Typografie,
+Farben, Kapitel, Statistik und Cover.
+
+Begründung der Änderungen:
+
+- **Bilddichte.** Alle Bilder eines Eintrags kommen ins Buch; Mosaike aus 2–6 Bildern füllen die
+  Seite randabfallend mit 2 mm Fuge. Keine einzelnen Bilder auf viel Weiß: Die Seiten bis zur
+  Mindestseitenzahl (Vielfaches von 4) werden auf die bildreichsten Tage verteilt, statt Leerseiten
+  anzuhängen.
+- **Hochformate.** Die Mosaik-Engine (`packages/core/src/mosaic.ts`) zählt Guillotine-Aufteilungen
+  auf und wählt die mit dem geringsten Beschnitt für die echten Seitenverhältnisse: Hochformate
+  bekommen schmale, hohe Rahmen statt quer beschnitten zu werden. Rahmen unter `dpiBad` sind
+  ausgeschlossen, unter `dpiWarn` bestraft.
+- **Kompakter Tageskopf.** Tagesnummer, Datum, Ort, Wetter und Kennzahlen in einem Band; der Text
+  läuft in Spalten daneben bzw. darunter, Bilder schließen auf derselben Seite an.
+- **Karte als Doppelseite.** Aus Natural Earth (gemeinfrei) gezeichnet, Legende mit Etappen links,
+  Route rechts. Satellitenbilder bewusst nicht: Die Lizenzen gängiger Kacheldienste erlauben den Druck
+  nicht eindeutig (PLAN.md §11). Die Karte entsteht im Server (`apps/server/src/maps`) und ist nicht
+  Teil der Auto-Mockups.
+- Die Akzent-Umschaltung (`?accent=`) wirkt nur auf die Seiten 01–11; die Auto-Seiten nutzen das
+  Standard-Theme.
+
 ## Ansehen
 
 `index.html` im Browser öffnen (auch per `file://`). Sie zeigt alle Seiten als Miniaturen.
@@ -46,7 +74,12 @@ pnpm mockups:render -- --guides         # mit Hilfslinien
 pnpm mockups:render -- --accent petrol  # andere Akzentfarbe
 pnpm mockups:render -- --pdf            # zusätzlich mockups.pdf
 pnpm mockups:render -- --only 07        # nur Mockups, deren ID den Text enthält
+pnpm mockups:auto                       # Auto-Layout-Seiten pages/aNN.html neu erzeugen
 ```
+
+`pnpm mockups:auto` schneidet aus den synthetischen Szenen Hoch- und Querformate in Handy-Auflösung
+(`assets/img/auto/`), baut daraus die Reise, ruft `buildAutoBook` auf und schreibt je Doppelseite
+`pages/aNN.html` sowie `auto.json` (Bericht) und `auto.js` (Liste für `index.html`).
 
 Buchseiten werden mit ca. 1200 px Kantenlänge je Seite gerendert, der Editor mit 390 × 844 @2x,
 dazu `uebersicht.png`.
@@ -60,9 +93,9 @@ dazu `uebersicht.png`.
   über `--x`, `--y`, `--w`, `--h`.
 - `mockup.js`: Bildschirm-Laufzeit (Akzent, Hilfslinien, Icons, Karten, Länder-Silhouetten,
   dpi-Plaketten). Nicht Teil des Druckpfads.
-- `pages/`: die elf Buchseiten. `editor/`: drei Editor-Ansichten mit eigener `editor.css`.
+- `pages/`: die elf Buchseiten und die erzeugten Auto-Doppelseiten `aNN.html`. `editor/`: drei Editor-Ansichten mit eigener `editor.css`.
 - `assets/`: Figtree (OFL), erzeugte Bilder, Flaggen-SVG, `map/karten.js` (erzeugt).
-- `tools/`: Generatoren, Render-Skript und `mockups.test.ts`.
+- `tools/`: Generatoren (`auto.ts` für das Auto-Layout), Render-Skript und `mockups.test.ts`.
 
 ## Designentscheidungen
 

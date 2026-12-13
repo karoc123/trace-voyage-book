@@ -7,3 +7,4 @@ import '@fontsource/figtree/400-italic.css';
 import '@fontsource/figtree/600.css';
 import '@fontsource/figtree/700.css';
 import '@fontsource/figtree/700-italic.css';
+import '@fontsource/figtree/800.css';

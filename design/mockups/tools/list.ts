@@ -1,8 +1,27 @@
 // Verzeichnis aller Mockups – gemeinsam genutzt von render.ts und den Tests.
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { mockupsDir } from './paths.ts';
+
 export type Mockup = { id: string; file: string; kind: 'page' | 'spread' | 'cover' | 'editor'; title: string };
 
+/** Doppelseiten aus dem Auto-Layout (erzeugt von tools/auto.ts, Liste in auto.json). */
+export type AutoSpread = { id: string; file: string; pages: string; layouts: string };
+
+export function autoSpreads(): AutoSpread[] {
+  const file = join(mockupsDir, 'auto.json');
+  if (!existsSync(file)) return [];
+  return (JSON.parse(readFileSync(file, 'utf8')) as { spreads: AutoSpread[] }).spreads;
+}
+
 export const MOCKUPS: Mockup[] = [
+  ...autoSpreads().map((s): Mockup => ({
+    id: s.id,
+    file: s.file,
+    kind: 'spread',
+    title: `Auto-Layout · Seite ${s.pages}`,
+  })),
   { id: '01-cover', file: 'pages/01-cover.html', kind: 'cover', title: 'Cover-Bogen' },
   { id: '02-titel', file: 'pages/02-titel.html', kind: 'page', title: 'Titelseite' },
   { id: '03-reisende', file: 'pages/03-reisende.html', kind: 'page', title: 'Reisende' },

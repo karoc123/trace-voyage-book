@@ -8,13 +8,14 @@ import type { CSSProperties, ReactNode } from 'react';
 import {
   entryTextParts,
   fitImage,
-  getLayout,
   imageFitFrameMm,
   markdownToBlocks,
+  pageLayout,
   pageSide,
   pageSizeMm,
   slotFrameMm,
   splitEmoji,
+  splitTextParts,
   type Book,
   type FormatPreset,
   type Inline,
@@ -27,6 +28,7 @@ import {
   type TripDetail,
   type TripEntry,
 } from '@tvb/core';
+import { ClosingAuto, DayHeader, StatsPage, TitleBlock } from './autoPages.tsx';
 import { mm } from './units.ts';
 
 export type RenderMode = 'print' | 'screen';
@@ -45,6 +47,8 @@ export type RenderContext = {
   imageUrl: (key: string, request: ImageRequest) => string;
   /** URL eines deckenden Emoji-Bildes. */
   emojiUrl: (emoji: string) => string;
+  /** URL einer Buch-Datei unter `books/<id>/assets/` (Karte, Ortsmarken). */
+  assetUrl?: (file: string) => string;
 };
 
 export type BookPageProps = {
@@ -166,9 +170,24 @@ function ImageSlot({ book, page, format, mode, ctx, slot, side, overlay }: SlotP
   );
 }
 
-function HeaderSlot({ book, format, ctx, slot, side, entry }: SlotProps) {
+function HeaderSlot(props: SlotProps) {
+  const { book, page, format, ctx, slot, side, entry } = props;
   if (!entry) return null;
   const frame = slotFrameMm(format, slot, side);
+  if (slot.frame) {
+    const state = page.slots[slot.id];
+    const locator = state?.type === 'entryHeader' ? state.locator : undefined;
+    return (
+      <DayHeader
+        book={book}
+        trip={ctx.trip}
+        entry={entry}
+        frame={frame}
+        locatorUrl={locator && ctx.assetUrl ? ctx.assetUrl(locator) : undefined}
+        renderText={(text) => <TextRuns text={text} ctx={ctx} />}
+      />
+    );
+  }
   const show = book.options.entryHeader;
   const title = book.entries[entry.id]?.titleOverride ?? entry.title;
   const meta: ReactNode[] = [];
@@ -200,15 +219,32 @@ function TextSlot({ book, page, format, ctx, slot, side, entry }: SlotProps) {
   const state = page.slots[slot.id];
   if (!entry || state?.type !== 'text') return null;
   const frame = slotFrameMm(format, slot, side);
-  const blocks = entryTextParts(entryBlocks(book, entry))[state.part] ?? [];
+  const all = entryBlocks(book, entry);
+  const blocks = (state.budgets ? splitTextParts(all, state.budgets) : entryTextParts(all))[state.part] ?? [];
   const style: CSSProperties = { ...rectStyle(frame) };
   if ((slot.columns ?? 1) > 1) {
     style.columnCount = slot.columns;
     style.columnGap = mm(6);
   }
   return (
-    <div className="tvb-slot tvb-text" style={style} data-slot={slot.id}>
+    <div className={`tvb-slot tvb-text${slot.frame ? ' tvb-text-auto' : ''}`} style={style} data-slot={slot.id}>
       <Blocks blocks={blocks} ctx={ctx} />
+    </div>
+  );
+}
+
+function MapSlot({ page, format, ctx, slot, side }: SlotProps) {
+  const frame = slotFrameMm(format, slot, side);
+  const state = page.slots[slot.id];
+  if (state?.type !== 'map' || !ctx.assetUrl) return null;
+  return (
+    <div className="tvb-slot" style={rectStyle(frame)} data-slot={slot.id}>
+      <img
+        className="tvb-img"
+        src={ctx.assetUrl(state.asset)}
+        alt=""
+        style={{ left: 0, top: 0, width: '100%', height: '100%' }}
+      />
     </div>
   );
 }
@@ -260,10 +296,15 @@ export function BookPage(props: BookPageProps) {
   const { book, page, pageIndex, format, mode, ctx } = props;
   const size = pageSizeMm(format);
   const side = pageSide(pageIndex);
-  const layout = getLayout(page.layoutId);
+  const layout = pageLayout(page);
   const entry = page.entryId ? ctx.trip.entries.find((e) => e.id === page.entryId) : undefined;
   const style: CSSProperties = { width: mm(size.w), height: mm(size.h) };
-  if (page.kind === 'title' && page.slots.image?.type !== 'image') style.background = book.theme.accent;
+  if (page.kind === 'title' && page.slots.image?.type !== 'image' && page.layoutId !== 'auto-title') {
+    style.background = book.theme.accent;
+  }
+  const auto = page.layoutId.startsWith('auto-');
+  if (page.layoutId === 'auto-stats') style.background = '#f6f1ea';
+  const renderText = (text: string) => <TextRuns text={text} ctx={ctx} />;
 
   return (
     <section className="tvb-page" style={style} data-page={pageIndex + 1} data-side={side} lang="de">
@@ -278,19 +319,35 @@ export function BookPage(props: BookPageProps) {
               <ImageSlot
                 key={slot.id}
                 {...slotProps}
-                {...(page.kind === 'title' ? { overlay: 'bottom-dark' as const } : {})}
+                {...(page.kind === 'title' && !auto ? { overlay: 'bottom-dark' as const } : {})}
               />
             );
           case 'entryHeader':
             return <HeaderSlot key={slot.id} {...slotProps} />;
           case 'text':
             return <TextSlot key={slot.id} {...slotProps} />;
+          case 'map':
+            return <MapSlot key={slot.id} {...slotProps} />;
           default:
             return null;
         }
       })}
-      {page.kind === 'title' && <TitleText book={book} format={format} />}
-      {page.kind === 'closing' && <ClosingPage book={book} format={format} mode={mode} />}
+      {page.kind === 'title' && !auto && <TitleText book={book} format={format} />}
+      {page.kind === 'closing' && !auto && <ClosingPage book={book} format={format} mode={mode} />}
+      {page.layoutId === 'auto-title' && (
+        <TitleBlock
+          book={book}
+          trip={ctx.trip}
+          format={format}
+          top={page.frames?.image ? page.frames.image.y + page.frames.image.h : format.bleedMm + 40}
+        />
+      )}
+      {page.layoutId === 'auto-stats' && (
+        <StatsPage book={book} trip={ctx.trip} format={format} side={side} renderText={renderText} />
+      )}
+      {page.layoutId === 'auto-closing' && (
+        <ClosingAuto book={book} trip={ctx.trip} format={format} side={side} mode={mode} />
+      )}
       {layout?.pageNumber && book.options.pageNumbers && (
         <PageNumber format={format} pageIndex={pageIndex} side={side} />
       )}

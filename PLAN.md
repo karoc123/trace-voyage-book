@@ -581,6 +581,7 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 - Weitere Themes, Zitat-Hervorhebung, Kapitel-Farbton aus dem Hauptbild, Bildindex.
 - Erkennung sehr ähnlicher Bilder als Entfern-Vorschlag.
 - Weitere Druckereien als Format-Presets.
+- Satellitenkarte aus freien Daten (z. B. Sentinel-2 cloudless, CC BY 4.0) statt Natural-Earth-Flächen.
 
 ## 12. Offene Punkte (in Phase 2 klären)
 
@@ -698,3 +699,39 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   epubli-Angaben in Phase 6.
 - Werkzeuge: `pnpm mockups:assets`, `pnpm mockups:tokens`, `pnpm mockups:render [-- --guides
   --accent petrol --pdf --only 07 --out <dir>]`; Ausgabe nach `design/mockups/out/` (gitignored).
+
+### Notizen zur dichten Überarbeitung (Auto-Layout-Vorstufe)
+
+- **Anlass:** Die Mockups aus Phase 2b waren zu bildarm (meist Querformat, viel Weißraum). Vergleich
+  mit einem kommerziellen Beispielbuch derselben Reise: dort 6–9 Bilder je Doppelseite, viel
+  randabfallend. Ziel jetzt: Bilddichte des Beispiels, dabei unsere Stärken behalten (Typografie,
+  Tageskopf, Statistik, Schluss, keine Leerseiten).
+- **Auto-Layout v0** (`packages/core/src/autoBook.ts`, `mosaic.ts`): regelbasiert, deterministisch.
+  Je Eintrag ein Tageskopf mit Text und Mosaik darunter, dann Bildseiten. Mosaike sind
+  Guillotine-Aufteilungen (Zeilen/Spalten, rekursiv), bewertet nach Beschnitt (Fokuspunkt), dpi und
+  Bildzahl, so dass Hochformate in Spalten statt in flache Streifen fallen. Einzelbilder gehen randabfallend
+  auf eine Seite, solange dpi ≥ `dpiBad` und der Beschnitt ≤ 30 % ist, sonst eingerückt. Die
+  Seitenzahl wird über alle Einträge auf ≥ 36 und ein Vielfaches von 4 verteilt (mehr Bildseiten
+  statt Füllseiten). Seitenfolge: Titel, Karte (Doppelseite), Reise in Zahlen, Einträge, Schluss.
+  Seiten tragen ihre Rahmen selbst (`Page.frames`, Layouts `auto-*`).
+- **CLI:** `pnpm auto-book <tripId> [bookId] [--no-map]` legt das Buch an (vorhandenes wird gesichert)
+  und meldet Seiten, Bilder, Layouts und dpi-Stufen; danach `pnpm export <bookId>` mit PDF-Prüfung.
+- **Karte:** Übersicht als Doppelseite und 24-mm-Ortsmarke je Tag, Vektor-SVG aus **Natural Earth**
+  (gemeinfrei; Länder, Seen, Flüsse, Orte, Meeresnamen), beim ersten Lauf nach
+  `CACHE_DIR/natural-earth/` geladen, keine npm-Abhängigkeit. Schrift als eingebettete woff2
+  (Figtree, OFL), damit sie im PDF als Text erhalten bleibt. Die Legende wächst mit dem freien Platz
+  (steht die Route auf einer Seite, trägt die Legende die andere). Dateien unter
+  `books/<id>/assets/`, ausgeliefert über `GET /api/books/:id/assets/:file`.
+- **Satellitenbilder: bewusst nicht.** Gängige Kacheldienste (z. B. Esri World Imagery, Mapbox,
+  Google) erlauben Druck/Weitergabe nicht eindeutig oder nur mit eigener Lizenz; Sentinel-2-Mosaike
+  wären frei (CC BY 4.0, Namensnennung), aber das Aufbereiten (Wolken, Farbausgleich, Kacheln) ist
+  ein eigenes Vorhaben. Später prüfen (§11).
+- **dpi:** Handyfotos 1081 × 1440 als randabfallende Vollseite ≈ 130 dpi (Warnstufe, über `dpiBad`).
+  Das nehmen wir für einzelne Hochformat-Vollseiten in Kauf; Panoramen über den Bund meidet das
+  Auto-Layout.
+- **Mockups:** `pnpm mockups:auto` setzt eine erfundene Reise mit synthetischen Bildern (Ausschnitte
+  im Handyformat 3:4/4:3) durch das echte Auto-Layout und die Druckkomponenten und schreibt
+  `design/mockups/pages/aNN.html`; die elf Phase-2b-Seiten bleiben als Gestaltungsreferenz.
+- **Für Phase 3 offen:** Bildauswahl (Dubletten, Serien, Qualität), Gesichtserkennung statt nur
+  Fokuspunkt, Bildunterschriften, Kapitel je Land, Panorama-/Doppelseiten-Layouts mit dpi-Grenze,
+  Layout-Alternativen im Editor, Cover.

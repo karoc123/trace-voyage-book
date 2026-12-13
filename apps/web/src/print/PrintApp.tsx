@@ -53,10 +53,11 @@ function textOverflow(): number[] {
   return [...pages].sort((a, b) => a - b);
 }
 
-function makeContext(trip: TripDetail, sheet: boolean): RenderContext {
+function makeContext(bookId: string, trip: TripDetail, sheet: boolean): RenderContext {
   const base = (key: string) => {
     const [entryId, ...rest] = key.split('/');
-    return `/api/media/${[trip.id, entryId ?? '', rest.join('/')].map(encodeURIComponent).join('/')}`;
+    const segments = entryId ? [trip.id, entryId, rest.join('/')] : [trip.id, rest.join('/')];
+    return `/api/media/${segments.map(encodeURIComponent).join('/')}`;
   };
   return {
     trip,
@@ -70,6 +71,7 @@ function makeContext(trip: TripDetail, sheet: boolean): RenderContext {
       return `${base(key)}?${q.toString()}`;
     },
     emojiUrl: (emoji: string) => `/api/emoji/${emojiToHex(emoji)}.png`,
+    assetUrl: (file: string) => `/api/books/${encodeURIComponent(bookId)}/assets/${encodeURIComponent(file)}`,
   };
 }
 
@@ -172,7 +174,7 @@ export function PrintApp() {
   if (!params || !data) return null;
   const { book, trip } = data;
   const format = getFormat(book.formatId);
-  const ctx = makeContext(trip, params.sheet);
+  const ctx = makeContext(book.id, trip, params.sheet);
   if (params.sheet) {
     return <Sheet book={book} ctx={ctx} />;
   }

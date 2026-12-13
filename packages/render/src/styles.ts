@@ -3,6 +3,7 @@
 // `tvb/no-print-transparency` prüft das für alles unter packages/render/src.
 
 import { pageSizeMm, type FormatPreset } from '@tvb/core';
+import { THEME_TOKENS } from './tokens.ts';
 import { mm } from './units.ts';
 
 /** Deckende Farben des Buchs; die Akzentfarbe kommt aus `book.theme.accent`. */
@@ -26,6 +27,121 @@ html, body { margin: 0; padding: 0; background: ${COLORS.paper}; }
 .tvb-print .tvb-page { break-after: page; }
 .tvb-print .tvb-page:last-child { break-after: auto; }`;
 }
+
+const T = THEME_TOKENS;
+const c = T.color;
+
+/** Stile der frei berechneten Seiten (Auto-Layout), Werte aus den Theme-Tokens. */
+const AUTO_CSS = `
+.tvb-text-auto { line-height: 1.45; }
+.tvb-icon {
+  width: 3.4mm; height: 3.4mm; flex: none;
+  stroke: ${c['ink-soft']}; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.tvb-flag { display: inline-block; vertical-align: -0.12em; flex: none; }
+.tvb-kicker {
+  margin: 0;
+  font-size: ${T.size.kicker};
+  font-weight: 700;
+  letter-spacing: ${T.tracking.kicker};
+  text-transform: uppercase;
+  line-height: 1.25;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.6mm;
+}
+.tvb-kicker .ink { color: ${c.ink}; }
+.tvb-kicker.muted { color: ${c.muted}; }
+.tvb-kicker .sep { display: inline-block; width: 0.9mm; height: 0.9mm; border-radius: 50%; background: ${c['rule-strong']}; margin: 0 0.6mm; }
+
+.tvb-dayhead { display: flex; flex-direction: column; }
+.tvb-progress { position: relative; height: 7mm; flex: none; }
+.tvb-progress-track { position: absolute; left: 0; right: 0; top: 4.2mm; border-top: ${T.line.hair} solid ${c['rule-strong']}; }
+.tvb-progress-done { position: absolute; left: 0; top: 3.95mm; border-top: ${T.line.progress} solid currentColor; }
+.tvb-progress-tick { position: absolute; top: 3.5mm; height: 1.5mm; border-left: ${T.line.hair} solid ${c['rule-strong']}; }
+.tvb-progress-tick.done { border-left-color: currentColor; }
+.tvb-progress-border { position: absolute; top: 2.4mm; height: 3.6mm; border-left: ${T.line.rule} solid ${c.ink}; }
+.tvb-progress-label {
+  position: absolute; top: 0; padding-left: 0.8mm; box-sizing: border-box;
+  font-size: 5.6pt; font-weight: 700; letter-spacing: ${T.tracking.caps}; text-transform: uppercase;
+  color: ${c.muted}; white-space: nowrap; overflow: hidden; line-height: 1;
+}
+.tvb-progress-label.current { color: ${c.ink}; }
+.tvb-progress-now {
+  position: absolute; top: 2.5mm; width: 3.4mm; height: 3.4mm; margin-left: -1.7mm;
+  border-radius: 50%; background: currentColor; border: 0.7mm solid ${c.paper}; box-sizing: border-box;
+}
+.tvb-dayhead-main { display: flex; align-items: flex-start; gap: 4mm; flex: 1; min-height: 0; margin-top: 2.5mm; }
+.tvb-daybadge { display: flex; flex-direction: column; align-items: flex-start; flex: none; min-width: 14mm; }
+.tvb-daybadge .n { font-size: 32pt; font-weight: 800; line-height: 0.82; letter-spacing: -0.03em; white-space: nowrap; }
+.tvb-daybadge .of {
+  margin-top: 1.6mm; font-size: ${T.size.meta}; font-weight: 700; line-height: 1.15;
+  text-transform: uppercase; letter-spacing: ${T.tracking.caps}; color: ${c.muted};
+}
+.tvb-dayhead-text { flex: 1; min-width: 0; }
+.tvb-daytitle {
+  margin: 1.2mm 0 0; color: ${c.ink}; font-weight: 700;
+  font-size: ${T.size.title}; line-height: ${T.leading.title}; letter-spacing: ${T.tracking.title};
+}
+.tvb-daytitle.s { font-size: 17pt; }
+.tvb-daytitle.xs { font-size: ${T.size['title-s']}; }
+.tvb-metarow {
+  display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; margin-top: 2mm;
+  font-size: ${T.size.meta}; color: ${c['ink-soft']}; line-height: 1.2;
+}
+.tvb-metarow > span { display: inline-flex; align-items: center; gap: 1.2mm; white-space: nowrap; }
+.tvb-metarow b { font-weight: 700; color: ${c.ink}; }
+.tvb-locator { width: 24mm; height: 24mm; flex: none; object-fit: contain; }
+.tvb-dayhead-rule { flex: none; border-top: ${T.line.hair} solid ${c.rule}; }
+
+.tvb-titleblock { position: absolute; color: ${c.ink}; }
+.tvb-booktitle { margin: 2.4mm 0 0; font-weight: 800; line-height: ${T.leading.display}; letter-spacing: ${T.tracking.display}; }
+.tvb-booktitle.l { font-size: ${T.size['display-s']}; }
+.tvb-booktitle.m { font-size: 30pt; }
+.tvb-subtitle { margin: 2.4mm 0 0; font-size: ${T.size.lead}; color: ${c['ink-soft']}; }
+.tvb-titlemeta {
+  margin-top: 5mm; padding-top: 3mm; border-top: ${T.line.hair} solid ${c.rule};
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: ${T.size.lead}; color: ${c['ink-soft']};
+}
+.tvb-titlemeta .flags { display: inline-flex; gap: 1.4mm; }
+
+.tvb-stats { position: absolute; color: ${c.ink}; }
+.tvb-hero-figure { display: flex; align-items: baseline; gap: 3mm; margin-top: 3mm; }
+.tvb-hero-figure .v { font-size: ${T.size.display}; font-weight: 800; line-height: 0.9; letter-spacing: ${T.tracking.display}; }
+.tvb-hero-figure .u { font-size: ${T.size['title-s']}; font-weight: 700; color: ${c['ink-soft']}; }
+.tvb-figures {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin-top: 7mm;
+  border-top: ${T.line.rule} solid ${c.ink}; padding-top: 3.5mm;
+}
+.tvb-figure { display: flex; flex-direction: column; gap: 0.8mm; }
+.tvb-figure .v { font-size: ${T.size.figure}; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.tvb-figure .l {
+  font-size: ${T.size.kicker}; font-weight: 700; letter-spacing: ${T.tracking.caps};
+  text-transform: uppercase; color: ${c.muted};
+}
+.tvb-bars { margin-top: 9mm; }
+.tvb-bars-row { display: flex; align-items: stretch; gap: 1.6mm; margin-top: 2mm; }
+.tvb-bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.tvb-bar-col .km { font-size: 6.2pt; font-weight: 700; color: ${c['ink-soft']}; margin-bottom: 0.8mm; white-space: nowrap; }
+.tvb-bar-col .bar { width: 100%; display: block; flex: none; }
+.tvb-bar-col .d {
+  margin-top: 1.2mm; font-size: 6.6pt; font-weight: 700; color: ${c.ink};
+  border-top: ${T.line.hair} solid ${c['rule-strong']}; width: 100%; text-align: center; padding-top: 0.8mm;
+}
+.tvb-bar-col .wx { font-size: 6.2pt; color: ${c.muted}; white-space: nowrap; height: 3.6mm; margin-top: 0.6mm; }
+.tvb-countries {
+  margin-top: 7mm; display: flex; flex-wrap: wrap; gap: 2mm 5mm;
+  font-size: ${T.size.meta}; font-weight: 600; color: ${c['ink-soft']};
+}
+.tvb-countries > span { display: inline-flex; align-items: center; gap: 1.4mm; }
+
+.tvb-signature { position: absolute; overflow: visible; }
+.tvb-closing-auto { position: absolute; text-align: center; color: ${c.ink}; }
+.tvb-closing-auto .tvb-kicker { justify-content: center; }
+.tvb-closing-title { margin: 2mm 0 3mm; font-size: ${T.size.title}; font-weight: 800; line-height: ${T.leading.title}; }
+.tvb-closing-line { margin: 0 0 1.2mm; font-size: 8.5pt; color: ${c['ink-soft']}; }
+.tvb-closing-line.muted { color: ${c.muted}; }
+.tvb-imprint { position: absolute; font-size: 6.2pt; line-height: 1.4; color: ${c.muted}; }
+`;
 
 /** Grundstile der Seitenkomponenten (Druck und Bildschirm). */
 export const BOOK_CSS = `
@@ -82,4 +198,4 @@ export const BOOK_CSS = `
   justify-content: center;
 }
 .tvb-barcode-zone { position: absolute; border: 0.3mm dashed ${COLORS.placeholderInk}; box-sizing: border-box; }
-`;
+${AUTO_CSS}`;

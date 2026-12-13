@@ -95,4 +95,13 @@ describe('BookStore', () => {
     expect(await readdir(path.join(tmp, '.trash'))).toHaveLength(1);
     await expect(store.remove('abc123def456')).rejects.toBeInstanceOf(BookNotFoundError);
   });
+
+  it('lässt nur einfache Asset-Dateinamen zu', () => {
+    expect(store.assetPath('abc123def456', 'karte-links.svg')).toBe(
+      path.join(tmp, 'abc123def456', 'assets', 'karte-links.svg'),
+    );
+    for (const bad of ['../book.json', '.versteckt', 'a/b.svg', 'a..svg', '', 'x'.repeat(200)]) {
+      expect(store.assetPath('abc123def456', bad), bad).toBeNull();
+    }
+  });
 });

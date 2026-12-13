@@ -12,7 +12,8 @@
     "scan-data": "tsx src/cli/scan.ts",
     "demo-book": "tsx src/cli/demo-book.ts",
     "export": "tsx src/cli/export.ts",
-    "contact-sheet": "tsx src/cli/contact-sheet.ts"
+    "contact-sheet": "tsx src/cli/contact-sheet.ts",
+    "auto-book": "tsx src/cli/auto-book.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@tvb/core": "workspace:*",
     "@tvb/fixtures": "workspace:*",
+    "@tvb/render": "workspace:*",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16"
   }

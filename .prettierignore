@@ -8,3 +8,6 @@ PLAN.md
 CLAUDE.md
 design/mockups/out/
 design/mockups/assets/map/karten.js
+design/mockups/auto.js
+design/mockups/auto.json
+design/mockups/pages/a[0-9][0-9].html

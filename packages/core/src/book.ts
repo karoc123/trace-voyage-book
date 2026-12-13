@@ -36,8 +36,17 @@ export const SlotSchema = z.discriminatedUnion('type', [
     zoom: z.number().positive(),
     offset: z.object({ x: z.number(), y: z.number() }),
   }),
-  z.object({ type: z.literal('entryHeader') }),
-  z.object({ type: z.literal('text'), part: z.number().int().min(0) }),
+  z.object({
+    type: z.literal('entryHeader'),
+    /** Optionale Ortsmarke (Länderumriss mit Stationen) aus `books/<id>/assets/`. */
+    locator: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('text'),
+    part: z.number().int().min(0),
+    /** Zeichenbudgets der Abschnitte (siehe `splitTextParts`); fehlt: `ENTRY_TEXT_BUDGETS`. */
+    budgets: z.array(z.number().positive()).optional(),
+  }),
   z.object({ type: z.literal('map'), asset: z.string() }),
   z.object({ type: z.literal('empty') }),
 ]);
@@ -46,12 +55,28 @@ export type Slot = z.infer<typeof SlotSchema>;
 export const PageKindSchema = z.enum(['title', 'travelers', 'map', 'stats', 'chapter', 'entry', 'blank', 'closing']);
 export type PageKind = z.infer<typeof PageKindSchema>;
 
+/**
+ * Frei berechneter Rahmen eines Slots in mm, Seitenkoordinaten inklusive Beschnitt (Ursprung oben
+ * links). Das Auto-Layout (Mosaik-Engine) legt Seiten so ab statt auf dem festen 12×12-Raster.
+ */
+export const FrameSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+  /** Nur Text: Spaltenzahl. */
+  columns: z.union([z.literal(1), z.literal(2)]).optional(),
+});
+export type Frame = z.infer<typeof FrameSchema>;
+
 export const PageSchema = z.object({
   id: z.string().min(1),
   kind: PageKindSchema,
   entryId: z.string().optional(),
   layoutId: z.string(),
   slots: z.record(z.string(), SlotSchema),
+  /** Rahmen je Slot-ID; gesetzt bei frei berechneten Layouts (`auto-*`), sonst Raster-Layout. */
+  frames: z.record(z.string(), FrameSchema).optional(),
   manual: z.boolean(),
 });
 export type Page = z.infer<typeof PageSchema>;

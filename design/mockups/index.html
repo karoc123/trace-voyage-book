@@ -168,8 +168,9 @@
         <p class="eyebrow">Phase 2b · Design-Referenz</p>
         <h1>Alpen-Adria-Runde</h1>
         <p class="intro">
-          Elf Schlüsselseiten im Quadrat 21 × 21 cm und drei Editor-Ansichten (390 × 844). Alle Inhalte sind
-          synthetisch: erfundene Reise, prozedural erzeugte Bilder, erfundene Karte.
+          Oben das dichte Buch aus dem Auto-Layout (36 Seiten, mit den echten Druck-Komponenten gesetzt), darunter elf
+          Schlüsselseiten im Quadrat 21 × 21 cm als Gestaltungsreferenz und drei Editor-Ansichten (390 × 844). Alle
+          Inhalte sind synthetisch: erfundene Reise, prozedural erzeugte Bilder, erfundene Karte.
         </p>
       </div>
       <div class="controls">
@@ -179,7 +180,10 @@
       </div>
     </header>
 
-    <h2>Buch</h2>
+    <h2>Auto-Layout (dicht)</h2>
+    <div class="grid" id="auto"></div>
+
+    <h2>Gestaltungsreferenz</h2>
     <div class="grid" id="book"></div>
 
     <h2>Editor</h2>
@@ -191,6 +195,7 @@
       <code>pnpm mockups:render</code>.
     </footer>
 
+    <script src="./auto.js"></script>
     <script>
       (function () {
         const BOOK = [
@@ -335,6 +340,16 @@
         if (params.get('accent')) pass.set('accent', params.get('accent'));
         if (guides) pass.set('guides', '1');
         const suffix = pass.toString() ? `?${pass}` : '';
+
+        const auto = document.getElementById('auto');
+        for (const s of window.AUTO_SPREADS || []) {
+          const a = document.createElement('a');
+          a.className = 'card wide';
+          a.href = s.file;
+          a.innerHTML = `<div class="thumb" data-src="${s.file}" data-w="410" data-h="205" data-title="Seite ${s.pages}"><div class="spread-fold"></div></div>
+            <div class="caption-row"><span class="num">${s.pages}</span><span><b>${s.layouts}</b></span></div>`;
+          auto.append(a);
+        }
 
         const book = document.getElementById('book');
         for (const [num, file, w, h, title, idea] of BOOK) {

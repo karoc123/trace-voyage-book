@@ -6,13 +6,19 @@
   "description": "Design-Mockups aus Phase 2b: statische HTML-Seiten, synthetische Bilder, Render-Skript.",
   "scripts": {
     "assets": "tsx tools/assets.ts",
+    "auto": "tsx tools/auto.ts",
     "tokens": "tsx tools/tokens.ts",
     "render": "tsx tools/render.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@tvb/core": "workspace:*",
     "@tvb/render": "workspace:*",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "playwright": "1.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "sharp": "^0.35.6",
     "tsx": "^4.23.16"
   }
