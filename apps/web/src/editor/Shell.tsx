@@ -5,6 +5,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { DEFAULT_ACCENT } from '@tvb/render';
 import { navigate, paths, type Route } from '../router.tsx';
 import { BackupsView } from './BackupsView.tsx';
+import { CoverView } from './CoverView.tsx';
 import { ExportView } from './ExportView.tsx';
 import { Icon } from './icons.tsx';
 import { OptionsView, useMapSync } from './OptionsView.tsx';
@@ -75,7 +76,7 @@ export function EditorShell({ route }: { route: BookRoute }) {
         body = <OptionsView />;
         break;
       case 'cover':
-        body = <CoverPlaceholder />;
+        body = <CoverView />;
         break;
       default:
         body = <Overview />;
@@ -259,26 +260,5 @@ export function BottomNav({ bookId, active }: { bookId: string; active: 'pages' 
       {item('cover', paths.cover(bookId), 'cover', 'Cover')}
       {item('export', paths.exportView(bookId), 'export', 'Export')}
     </nav>
-  );
-}
-
-function CoverPlaceholder() {
-  const bookId = useEditor((s) => s.bookId)!;
-  return (
-    <>
-      <AppBar title="Cover" subtitle="kommt in Phase 6" back={paths.book(bookId)} />
-      <div className="scroll">
-        <div className="card">
-          <p>
-            Umschlag mit Titelbild, Rücken und Rückseite folgt in Phase 6. Das Innenteil lässt sich schon jetzt als PDF
-            exportieren.
-          </p>
-        </div>
-      </div>
-      <div className="dock">
-        <Toast />
-        <BottomNav bookId={bookId} active="cover" />
-      </div>
-    </>
   );
 }

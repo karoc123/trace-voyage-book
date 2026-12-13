@@ -1,16 +1,36 @@
-// Druck-Route `/print/<bookId>?from=&to=` (PLAN.md 3.4) und Kontaktbogen `?view=sheet`.
+// Druck-Route `/print/<bookId>?from=&to=` (PLAN.md 3.4), Kontaktbogen `?view=sheet` und Umschlag
+// `?view=cover` (Phase 6: ein Bogen in der Größe aus `book.cover.dims`).
 //
 // Chromium lädt diese Seite beim Export. Sobald Schriften und alle Bilder geladen sind, steht
 // `<html data-print-state="ready">` (bei Fehlern `error` und `data-print-error`). Text, der nicht in
-// seinen Rahmen passt, wird in `data-print-overflow` gemeldet (Seitennummern).
+// seinen Rahmen passt, wird in `data-print-overflow` gemeldet (Seitennummern). Beim Umschlag steht in
+// `data-print-cover` (JSON), was die Barcode-Zone berührt und wie hoch das Titelbild aufgelöst ist.
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { emojiToHex, getFormat, mediaIndex, pageSizeMm, type Book, type TripDetail } from '@tvb/core';
-import { BOOK_CSS, BookPage, mm, pageCss, type ImageRequest, type RenderContext } from '@tvb/render';
+import {
+  emojiToHex,
+  getFormat,
+  mediaIndex,
+  pageSizeMm,
+  resolveCover,
+  type Book,
+  type CoverPlan,
+  type TripDetail,
+} from '@tvb/core';
+import {
+  BOOK_CSS,
+  BookPage,
+  COVER_CSS,
+  CoverSheet,
+  mm,
+  pageCss,
+  type ImageRequest,
+  type RenderContext,
+} from '@tvb/render';
 import '@tvb/render/fonts';
 import { apiUrl, flagUrl, getJson } from '../api.ts';
 
-type Params = { bookId: string; from: number; to: number; sheet: boolean };
+type Params = { bookId: string; from: number; to: number; sheet: boolean; cover: boolean };
 
 function parseParams(): Params | null {
   const m = /^\/print\/([^/]+)\/?$/.exec(window.location.pathname);
@@ -25,6 +45,7 @@ function parseParams(): Params | null {
     from: num('from', 1),
     to: num('to', Number.MAX_SAFE_INTEGER),
     sheet: q.get('view') === 'sheet',
+    cover: q.get('view') === 'cover',
   };
 }
 
@@ -51,6 +72,38 @@ function textOverflow(): number[] {
     }
   });
   return [...pages].sort((a, b) => a - b);
+}
+
+/** Inhalte des Umschlags, die die Barcode-Zone berühren (Rahmen aus dem DOM, in mm). */
+function barcodeHits(): string[] {
+  const zone = document.querySelector<HTMLElement>('[data-cover-barcode]')?.getBoundingClientRect();
+  if (!zone) return ['Barcode-Zone fehlt'];
+  const hits: string[] = [];
+  const touches = (r: DOMRect) =>
+    r.width > 0 &&
+    r.height > 0 &&
+    r.left < zone.right &&
+    zone.left < r.right &&
+    r.top < zone.bottom &&
+    zone.top < r.bottom;
+  document.querySelectorAll<HTMLElement>('[data-cover-content]').forEach((el) => {
+    // Textzeilen einzeln (der Block selbst darf größer sein als sein Text)
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    if (Array.from(range.getClientRects()).some(touches)) hits.push(el.dataset.coverContent ?? '?');
+  });
+  document.querySelectorAll<HTMLElement>('[data-cover-image]').forEach((el) => {
+    if (touches(el.getBoundingClientRect())) hits.push(`Bild ${el.dataset.coverImage}`);
+  });
+  return [...new Set(hits)];
+}
+
+function spineOverflow(): boolean {
+  const el = document.querySelector<HTMLElement>('[data-cover-content="spine"]');
+  const box = el?.parentElement;
+  if (!el || !box) return false;
+  // gedreht: Textbreite gegen Rückenhöhe
+  return el.scrollWidth > box.clientHeight + 1;
 }
 
 function makeContext(bookId: string, trip: TripDetail, sheet: boolean): RenderContext {
@@ -144,7 +197,7 @@ function Sheet({ book, ctx }: { book: Book; ctx: RenderContext }) {
 
 export function PrintApp() {
   const params = useMemo(() => parseParams(), []);
-  const [data, setData] = useState<{ book: Book; trip: TripDetail } | null>(null);
+  const [data, setData] = useState<{ book: Book; trip: TripDetail; mapUrl?: string } | null>(null);
 
   useEffect(() => {
     if (!params) {
@@ -155,7 +208,13 @@ export function PrintApp() {
     (async () => {
       const book = await getJson<Book>(`/api/books/${encodeURIComponent(params.bookId)}`);
       const trip = await getJson<TripDetail>(apiUrl.trip(book.tripId));
-      if (!cancelled) setData({ book, trip });
+      let mapUrl: string | undefined;
+      if (params.cover && book.cover.back.kind === 'map') {
+        const url = `/api/books/${encodeURIComponent(book.id)}/assets/cover-karte.svg`;
+        const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
+        if (head?.ok) mapUrl = url;
+      }
+      if (!cancelled) setData({ book, trip, ...(mapUrl ? { mapUrl } : {}) });
     })().catch((err: unknown) => setState('error', err instanceof Error ? err.message : String(err)));
     return () => {
       cancelled = true;
@@ -167,10 +226,21 @@ export function PrintApp() {
     void waitForAssets().then((failed) => {
       const overflow = textOverflow();
       if (overflow.length > 0) document.documentElement.dataset.printOverflow = overflow.join(',');
+      if (params?.cover) {
+        const plan = resolveCover(data.book, data.trip);
+        document.documentElement.dataset.printCover = JSON.stringify({
+          barcodeHits: barcodeHits(),
+          frontMedia: plan.front.media,
+          dpi: plan.front.dpi,
+          dpiLevel: plan.front.dpiLevel,
+          estimated: plan.estimated,
+          spineOverflow: spineOverflow(),
+        });
+      }
       if (failed.length > 0) setState('error', `Bilder nicht geladen: ${failed.slice(0, 5).join(', ')}`);
       else setState('ready');
     });
-  }, [data]);
+  }, [data, params]);
 
   if (!params || !data) return null;
   const { book, trip } = data;
@@ -178,6 +248,9 @@ export function PrintApp() {
   const ctx = makeContext(book.id, trip, params.sheet);
   if (params.sheet) {
     return <Sheet book={book} ctx={ctx} />;
+  }
+  if (params.cover) {
+    return <CoverPrint book={book} trip={trip} ctx={ctx} mapUrl={data.mapUrl} />;
   }
   const size = pageSizeMm(format);
   const from = Math.max(1, params.from);
@@ -196,6 +269,31 @@ export function PrintApp() {
           ctx={ctx}
         />
       ))}
+    </div>
+  );
+}
+
+/** Umschlag als eine Druckseite in der Größe aus `dims` (ohne Maße: Schätzung, Export ist gesperrt). */
+function CoverPrint({
+  book,
+  trip,
+  ctx,
+  mapUrl,
+}: {
+  book: Book;
+  trip: TripDetail;
+  ctx: RenderContext;
+  mapUrl: string | undefined;
+}) {
+  const plan: CoverPlan = useMemo(() => resolveCover(book, trip), [book, trip]);
+  const { totalWmm: w, totalHmm: h } = plan.dims;
+  return (
+    <div className="tvb-print">
+      <style>{`@page { size: ${mm(w)} ${mm(h)}; margin: 0; }
+html, body { margin: 0; padding: 0; background: #ffffff; }
+${BOOK_CSS}
+${COVER_CSS}`}</style>
+      <CoverSheet book={book} plan={plan} mode="print" ctx={ctx} mapUrl={mapUrl} />
     </div>
   );
 }

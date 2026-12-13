@@ -52,6 +52,8 @@ export type AutoBookAssets = {
   locators?: Record<string, string>;
   /** Kapitelkarte je Kapitelschlüssel (Dateiname), erscheint auf der Kapitelseite. */
   chapters?: Record<string, string>;
+  /** Karte der ganzen Route für die Cover-Rückseite (Phase 6). */
+  coverMap?: string;
 };
 
 /** Gemeinsame Optionen aller Layout-Funktionen. */

@@ -84,14 +84,25 @@ export const PageSchema = z.object({
 export type Page = z.infer<typeof PageSchema>;
 
 export const CoverSchema = z.object({
+  /** Titelbild (Bildschlüssel); fehlt: Vorschlag (`suggestFrontMedia`). */
   frontMedia: z.string().optional(),
+  /** Ausschnitt des Titelbilds wie bei Bild-Slots (Zoom ≥ 1, Verschiebung in Bildanteilen). */
+  frontCrop: z.object({ zoom: z.number().min(1), offset: z.object({ x: z.number(), y: z.number() }) }).optional(),
   thumbStrip: z.boolean(),
+  /** Rückentext; leer = Buchtitel. */
   spineText: z.string(),
+  /** Rückentext erst ab dieser Rückenbreite in mm (Standard `SPINE_TEXT_MIN_MM`). */
+  spineMinMm: z.number().min(0).optional(),
   back: z.object({
     kind: z.enum(['map', 'image', 'plain']),
     media: z.string().optional(),
+    /** Klappentext; leer = Anfang der Reisebeschreibung. */
     text: z.string(),
   }),
+  /**
+   * Maße aus dem epubli-Coverrechner (Gesamtbreite/-höhe inklusive Beschnitt bzw. Einschlag, Rücken,
+   * Beschnitt/Einschlag je Seite). Fehlt: Vorschau mit Schätzung, Cover-Export gesperrt.
+   */
   dims: z
     .object({
       totalWmm: z.number().positive(),

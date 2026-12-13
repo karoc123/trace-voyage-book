@@ -196,7 +196,7 @@ export function OptionsView() {
   );
 }
 
-function Switch({
+export function Switch({
   label,
   hint,
   on,
@@ -229,7 +229,7 @@ function Switch({
   );
 }
 
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   value,
   items,
   disabled,

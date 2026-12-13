@@ -814,7 +814,7 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   gerendert (E2E).
 - **Routing:** eigener kleiner History-Router (`apps/web/src/router.tsx`) statt einer neuen
   Abhängigkeit: `/`, `/new?trip=`, `/trips/:id`, `/books/:id[/pages/:pageId|/export|/cover|/backups]`.
-- **Offen:** Cover-Ansicht (Phase 6), Preflight-Liste (Phase 7), Karten im Editor (Phase 5);
+- **Offen:** Cover-Ansicht (Phase 6, erledigt), Preflight-Liste (Phase 7), Karten im Editor (Phase 5);
   Textüberlauf zeigt der Export nur als Seitenliste; Bilder lassen sich nicht per Ziehen tauschen
   (Tippen: erst Bild, dann Platz).
 
@@ -846,3 +846,28 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 - **Reisende:** Profilbild-Upload `POST /api/books/:id/assets?traveler=` (JPEG/PNG/WebP, ≤ 15 MB,
   Inhalt geprüft, als JPEG neu kodiert, EXIF entfernt). Ohne Bild zeigt die Seite Initialen.
 - **Nicht umgesetzt:** Doppelseiten-Panorama (nach §11 verschoben), Satellitenkarte (§11).
+
+### Notizen aus Phase 6
+
+- **Maße:** `cover.dims` = Werte aus dem epubli-Coverrechner (Gesamtbreite, Gesamthöhe, Rücken,
+  Beschnitt/Einschlag). Ohne sie rechnet `effectiveCoverDims` eine **Schätzung**: Einschlag 18 mm,
+  Rücken = Seiten/2 × Blattstärke (90 g 0,10 / 150 g 0,16 / 170 g 0,18 / 250 g 0,27 mm) + 6 mm
+  Pappe, gerundet auf 0,5 mm; Breite = 2 × Endformat + Rücken + 2 × Einschlag. Das sind
+  Annahmen, nicht von epubli bestätigt. Die Vorschau zeigt sie mit Warnhinweis und „(Schätzung)“ in
+  den Hilfslinien; der Cover-Export ist ohne eingetragene Werte gesperrt (UI und API 409).
+- **Geometrie:** Rücken mittig in der Gesamtbreite, Rück- und Vorderseite je
+  (Breite − Rücken − 2 × Einschlag)/2. Sicherheitsabstand `COVER_SAFE_MM` zu Falz/Kante.
+  Barcode-Feld 50 × 35 mm (`barcodeZoneCoverMm` im Format-Preset) unten links in der Rückseite,
+  um den Sicherheitsabstand eingerückt – **Annahme**, bitte mit der epubli-Vorlage abgleichen. Die Prüfung meldet jeden Text- und Bildinhalt in diesem Feld.
+- **Vorschlag:** Vorderseite Titelbild (Trip-Titelbild, sonst erstes Querformat), Titel, Kicker
+  mit Zeitraum, Reisende, optional fünf Miniaturen; Rücken mit Titel und Jahr ab `spineMinMm`
+  (Standard 6 mm); Rückseite Karte (`cover-karte.svg`, Natural Earth wie Phase 5) oder Bild oder
+  Fläche, darunter Kurztext und drei Kennzahlen rechts vom Barcode-Feld.
+- **Export:** eigener Job `part: 'cover'`; Druckansicht `/print/<id>?view=cover` meldet in
+  `data-print-cover` Barcode-Treffer, dpi des Titelbilds, Schätzung und Rückenüberlauf;
+  `checkCoverPdf` ergänzt `checkPdf` (exakte Maße statt Format, genau eine Seite). dpi unter
+  `dpiBad` ist ein Fehler, unter `dpiWarn` eine Warnung.
+- **Abweichung:** Titel und Untertitel des Covers sind dieselben Felder wie auf der Titelseite
+  (eine Quelle); der Rückentext folgt dem Titel, solange er nicht eigens geändert wurde.
+- **Offen:** Rückenbreite gegen geänderte Seitenzahl prüfen (Preflight, Phase 7); echte
+  epubli-Vorlage für Barcode-Lage; Kurztext ist leer, wenn der Trip keine Beschreibung hat.

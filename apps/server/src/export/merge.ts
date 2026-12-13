@@ -9,13 +9,23 @@ import { mmToPt, type FormatPreset } from '@tvb/core';
 
 export type PdfMeta = { title: string; author: string; subject?: string; now?: Date };
 
+/** Bogengröße (mm) samt Beschnitt bzw. Einschlag; ohne Angabe gilt das Seitenformat des Buchs. */
+export type SheetMm = { wMm: number; hMm: number; bleedMm: number };
+
+export const formatSheet = (format: FormatPreset): SheetMm => ({
+  wMm: format.trimMm.w + 2 * format.bleedMm,
+  hMm: format.trimMm.h + 2 * format.bleedMm,
+  bleedMm: format.bleedMm,
+});
+
 export class PdfMerger {
   private constructor(
     private readonly doc: PDFDocument,
-    private readonly format: FormatPreset,
+    private readonly sheet: SheetMm,
   ) {}
 
-  static async create(format: FormatPreset, meta: PdfMeta): Promise<PdfMerger> {
+  /** `sheet` für den Umschlag (Maße aus dem Coverrechner), sonst das Seitenformat. */
+  static async create(format: FormatPreset, meta: PdfMeta, sheet: SheetMm = formatSheet(format)): Promise<PdfMerger> {
     const doc = await PDFDocument.create({ updateMetadata: false });
     const now = meta.now ?? new Date();
     doc.setTitle(meta.title);
@@ -25,7 +35,7 @@ export class PdfMerger {
     doc.setProducer('TraceVoyage Book (Chromium, pdf-lib)');
     doc.setCreationDate(now);
     doc.setModificationDate(now);
-    return new PdfMerger(doc, format);
+    return new PdfMerger(doc, sheet);
   }
 
   get pageCount(): number {
@@ -35,9 +45,9 @@ export class PdfMerger {
   /** Hängt alle Seiten eines Chromium-PDFs an und bringt sie aufs exakte Format. */
   async append(pdf: Uint8Array): Promise<number> {
     const src = await PDFDocument.load(pdf);
-    const { trimMm, bleedMm } = this.format;
-    const w = mmToPt(trimMm.w + 2 * bleedMm);
-    const h = mmToPt(trimMm.h + 2 * bleedMm);
+    const { wMm, hMm, bleedMm } = this.sheet;
+    const w = mmToPt(wMm);
+    const h = mmToPt(hMm);
     const b = mmToPt(bleedMm);
     const pages = await this.doc.copyPages(src, src.getPageIndices());
     for (const page of pages) {

@@ -13,7 +13,7 @@ import { buildApp, internalBaseUrl } from '../app.ts';
 import { BookStore } from '../books/store.ts';
 import { DataRepoReader } from '../data/reader.ts';
 import { ImageService } from '../media/images.ts';
-import { runExport } from '../routes/export.ts';
+import { runCoverExport, runExport } from '../routes/export.ts';
 import { enrichTrip } from '../routes/trips.ts';
 import { launchBrowser } from './exporter.ts';
 import { JobQueue } from './jobs.ts';
@@ -181,6 +181,24 @@ describe('Export Ende-zu-Ende', () => {
       const passed = check.images.jpegMd5.filter((h) => originals.has(h));
       expect(passed.length).toBeGreaterThan(30);
       expect(existsSync(path.join(config.booksDir, 'durchstich40', 'exports', 'kontaktbogen.png'))).toBe(true);
+
+      // Umschlag: ohne Maße gesperrt, mit Maßen ein Bogen in exakt dieser Größe
+      await expect(runCoverExport({ store, baseUrl: () => internalBaseUrl(app) }, 'durchstich40')).rejects.toThrow(
+        /Coverrechner/,
+      );
+      const saved = (await store.get('durchstich40'))!;
+      saved.cover.dims = { totalWmm: 461, totalHmm: 241, spineMm: 15, bleedMm: 18 };
+      await store.save(saved);
+      const cover = await runCoverExport({ store, baseUrl: () => internalBaseUrl(app) }, 'durchstich40');
+      expect(cover.check.issues).toEqual([]);
+      expect(cover.check.pageCount).toBe(1);
+      expect(cover.check.barcodeFree).toBe(true);
+      expect(cover.check.pageSizesPt).toEqual([
+        { w: Math.round(mmToPt(461) * 1000) / 1000, h: Math.round(mmToPt(241) * 1000) / 1000 },
+      ]);
+      expect(cover.check.fonts.every((f) => f.embedded)).toBe(true);
+      expect(cover.check.titleImage.dpi).toBeGreaterThan(0);
+      expect(existsSync(path.join(config.booksDir, 'durchstich40', 'exports', 'cover.pruefung.json'))).toBe(true);
     } finally {
       await app.close();
     }

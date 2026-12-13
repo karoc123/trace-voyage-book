@@ -4,7 +4,7 @@
 //   /books/:id                     Buchübersicht
 //   /books/:id/pages/:pageId       Seiteneditor
 //   /books/:id/export              Export
-//   /books/:id/cover               Cover (Phase 6, Platzhalter)
+//   /books/:id/cover               Umschlag (Phase 6)
 //   /books/:id/backups             Sicherungen und „Neu generieren“
 //   /books/:id/options             Buchoptionen (Karten, Kapitel, Zahlen, Reisende)
 //   /trips/:id                     Reise ansehen (Phase 1)

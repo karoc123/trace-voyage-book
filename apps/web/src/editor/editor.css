@@ -1445,3 +1445,79 @@ button,
 .meta.center {
   text-align: center;
 }
+
+/* Umschlag (Phase 6) */
+.coverstage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #d9d9d9;
+  border-radius: 6px;
+  margin: 4px 0 0;
+}
+.coverstage-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* Hilfslinien und Beschriftung bleiben in Bildschirmpixeln lesbar, egal wie klein die Vorschau ist */
+.coverstage .tvb-cover-guides .gl.v {
+  border-left-width: calc(1px / var(--s));
+}
+.coverstage .tvb-cover-guides .gl.h {
+  border-top-width: calc(1px / var(--s));
+}
+.coverstage .tvb-cover-guides .gsafe,
+.coverstage .tvb-cover-guides .gzone {
+  border-width: calc(1px / var(--s));
+}
+.coverstage .tvb-cover-guides .gtag {
+  font-size: calc(9px / var(--s));
+  padding: 0 calc(3px / var(--s));
+}
+.coverstage .tvb-cover-barcode {
+  font-size: calc(9px / var(--s));
+}
+.cropsurface.cover {
+  inset: auto;
+  outline: 2px solid var(--tvb-accent);
+  outline-offset: -2px;
+}
+.coverbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+.coverbar .segmented {
+  flex: 1;
+}
+.coverpick {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  scroll-snap-type: x proximity;
+}
+.coverpick button {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: #eee;
+  overflow: hidden;
+  scroll-snap-align: start;
+}
+.coverpick button.on {
+  border-color: var(--tvb-accent);
+}
+.coverpick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

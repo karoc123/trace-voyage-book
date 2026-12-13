@@ -11,7 +11,9 @@ import path from 'node:path';
 import {
   AUTO_ACCENT,
   chapterCandidates,
+  coverGeometry,
   createBook,
+  effectiveCoverDims,
   entryImages,
   getFormat,
   layoutBook,
@@ -28,7 +30,14 @@ import type { DataRepoReader } from '../data/reader.ts';
 import { isImageName, isSafeSegment } from '../data/reader.ts';
 import { embeddedFontCss } from '../maps/fonts.ts';
 import sharp from 'sharp';
-import { CHAPTER_MAP_MM, chapterMapSvg, locatorSvg, overviewMapSpread, type ReliefFn } from '../maps/mapSvg.ts';
+import {
+  CHAPTER_MAP_MM,
+  chapterMapSvg,
+  coverMapSvg,
+  locatorSvg,
+  overviewMapSpread,
+  type ReliefFn,
+} from '../maps/mapSvg.ts';
 import { loadNaturalEarth, type GeoLayers } from '../maps/naturalEarth.ts';
 import { ensureRelief, reliefImage } from '../maps/relief.ts';
 import type { ImageService } from '../media/images.ts';
@@ -98,9 +107,7 @@ export class BookGenerator {
       if (!file) this.reliefFile = undefined;
       return file;
     });
-    return this.reliefFile.then((file) =>
-      file ? (box, w, h, tones) => reliefImage(file, box, w, h, tones) : null,
-    );
+    return this.reliefFile.then((file) => (file ? (box, w, h, tones) => reliefImage(file, box, w, h, tones) : null));
   }
 
   /** Runde Fotomarken: Hauptbild je Eintrag als kleines, quadratisches JPEG (Daten-URL). */
@@ -140,7 +147,6 @@ export class BookGenerator {
    */
   async mapAssets(book: Book, trip: TripDetail): Promise<AutoBookAssets> {
     const o = book.options;
-    if (!o.overviewMap && !o.entryLocator && o.chapters === 'none') return {};
     const layers = await this.naturalEarth();
     if (!layers) return {};
     const format = getFormat(book.formatId);
@@ -149,6 +155,20 @@ export class BookGenerator {
     const assets: AutoBookAssets = {};
     const accent = book.theme.accent;
     const relief = o.mapStyle === 'relief' ? await this.relief() : null;
+    // Karte der Umschlag-Rückseite (Phase 6): Seitenverhältnis aus den (ggf. geschätzten) Maßen
+    const g = coverGeometry(effectiveCoverDims(book).dims, format);
+    const coverSvg = await coverMapSvg(trip, layers, {
+      wMm: g.backBleed.w,
+      hMm: g.bandTop,
+      bleedMm: g.bleed,
+      accent,
+      relief,
+    });
+    if (coverSvg) {
+      await writeFile(path.join(dir, COVER_MAP_FILE), coverSvg);
+      assets.coverMap = COVER_MAP_FILE;
+    }
+    if (!o.overviewMap && !o.entryLocator && o.chapters === 'none') return assets;
     const spread = await overviewMapSpread(trip, layers, {
       trimMm: format.trimMm,
       bleedMm: format.bleedMm,
@@ -217,7 +237,9 @@ export class BookGenerator {
    * Ortsmarken unter books/<id>/assets/ wiederverwendet (Editor: schnell, ohne Natural Earth).
    */
   async layoutOptions(book: Book, trip: TripDetail, refreshMaps = false): Promise<LayoutOptions> {
-    const assets = refreshMaps ? await this.mapAssets(book, trip) : await existingAssets(this.deps.store.assetsDir(book.id), trip);
+    const assets = refreshMaps
+      ? await this.mapAssets(book, trip)
+      : await existingAssets(this.deps.store.assetsDir(book.id), trip);
     return { assets, measure: await this.measure() };
   }
 
@@ -258,7 +280,11 @@ export class BookGenerator {
 
   /** „Neu generieren“: verwirft alle Anpassungen (vorher Sicherung anlegen). */
   async regenerate(book: Book, trip: TripDetail): Promise<{ book: Book; report: AutoBookReport }> {
-    const avatars = await this.avatars(book.id, trip.id, book.travelers.map((t) => t.name));
+    const avatars = await this.avatars(
+      book.id,
+      trip.id,
+      book.travelers.map((t) => t.name),
+    );
     const withAvatars: Book = {
       ...book,
       travelers: book.travelers.map((t) => {
@@ -270,10 +296,14 @@ export class BookGenerator {
   }
 }
 
+/** Dateiname der Umschlagkarte in books/<id>/assets/. */
+export const COVER_MAP_FILE = 'cover-karte.svg';
+
 /** Bereits erzeugte Karten und Ortsmarken (Dateinamen wie in `mapAssets`). */
 export async function existingAssets(dir: string, trip: TripDetail): Promise<AutoBookAssets> {
   const files = new Set(await readdir(dir).catch(() => [] as string[]));
   const assets: AutoBookAssets = {};
+  if (files.has(COVER_MAP_FILE)) assets.coverMap = COVER_MAP_FILE;
   if (files.has('karte-links.svg') && files.has('karte-rechts.svg')) {
     assets.map = { left: 'karte-links.svg', right: 'karte-rechts.svg' };
   }

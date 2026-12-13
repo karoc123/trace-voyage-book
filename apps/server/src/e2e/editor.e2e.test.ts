@@ -1,5 +1,6 @@
 // Editor Ende-zu-Ende am Handy (390 × 844, Touch) gegen die synthetischen Fixtures:
-// Buch anlegen → Seite öffnen → Alternative wählen → Bild tauschen → Undo → Export → PDF laden.
+// Buch anlegen → Seite öffnen → Alternative wählen → Bild tauschen → Undo → Export → PDF laden →
+// Cover öffnen → Titel ändern → Maße eintragen → Cover exportieren → Cover-PDF laden.
 // Wird übersprungen, wenn Chromium oder die gebaute SPA fehlen (`pnpm exec playwright install chromium`
 // bzw. `pnpm build`). Mit TVB_SCREENSHOTS=<Ordner> legt der Test Screenshots der Ansichten ab.
 
@@ -173,8 +174,53 @@ describe('Editor am Handy', () => {
       expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
       expect(download.suggestedFilename()).toMatch(/\.pdf$/);
 
+      // Cover: gesperrt ohne Maße → Titel ändern → Maße eintragen → exportieren
+      const bookUrl = page.url().replace(/\/export$/, '');
+      await page.getByTestId('cover-locked').waitFor();
+      await page.locator('.bottomnav').getByText('Cover').tap();
+      await page.getByTestId('cover-view').waitFor();
+      await page.getByTestId('cover-estimated').waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, '14-cover-schaetzung');
+      const title = page.getByTestId('cover-title');
+      await title.fill('Ostern am Meer');
+      await title.press('Enter');
+      await page.locator('.tvb-cover-title', { hasText: 'Ostern am Meer' }).waitFor();
+      await page.getByTestId('cover-dims-totalWmm').fill('461');
+      await page.getByTestId('cover-dims-totalHmm').fill('241');
+      await page.getByTestId('cover-dims-spineMm').fill('15,5');
+      await page.getByTestId('cover-dims-bleedMm').fill('18');
+      await page.getByTestId('cover-dims-apply').tap();
+      await expect.poll(() => page.getByTestId('cover-estimated').count()).toBe(0);
+      await page.getByTestId('cover-preview').scrollIntoViewIfNeeded();
+      await shot(page, '15-cover-masse');
+      await page.getByText('Ausschnitt verschieben').tap();
+      await page.getByTestId('cover-preview').scrollIntoViewIfNeeded();
+      await shot(page, '16-cover-ausschnitt');
+      await page.getByText('Ausschnitt fertig').tap();
+      await page.locator('.bottomnav').getByText('Export').tap();
+      await page.getByTestId('cover-export-start').tap();
+      await page.getByTestId('cover-export-job').waitFor();
+      const coverLink = page.getByTestId('cover-export-download');
+      await coverLink.waitFor({ timeout: 120_000 });
+      await coverLink.scrollIntoViewIfNeeded();
+      await shot(page, '17-cover-export-fertig');
+      const [coverDownload] = await Promise.all([page.waitForEvent('download'), coverLink.tap()]);
+      const coverBytes = await readFile(await coverDownload.path());
+      expect(coverBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(coverDownload.suggestedFilename()).toMatch(/cover\.pdf$/);
+      if (shotDir) {
+        // Bogen in voller Größe (Druckansicht) als PNG
+        const bookId = decodeURIComponent(bookUrl.split('/books/')[1] ?? '');
+        const sheet = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
+        await sheet.goto(`${base}/print/${encodeURIComponent(bookId)}?view=cover`);
+        await sheet.waitForFunction('document.documentElement.dataset.printState === "ready"');
+        await sheet.locator('.tvb-cover').screenshot({ path: path.join(shotDir, 'cover.png') });
+        await sheet.close();
+      }
+
       // Sicherungen
-      await page.goto(`${page.url().replace(/\/export$/, '')}/backups`);
+      await page.goto(`${bookUrl}/backups`);
       await page
         .getByRole('button', { name: /Neu generieren/ })
         .first()

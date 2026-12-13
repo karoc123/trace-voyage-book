@@ -3,7 +3,7 @@
 // Chromium ruft die Druck-Route der eigenen SPA auf (`/print/<bookId>?from=&to=`), wartet, bis
 // Schriften und Bilder geladen sind (`<html data-print-state="ready">`), und druckt blockweise
 // (Standard 20 Seiten) mit `preferCSSPageSize`. Die Blöcke werden mit pdf-lib zusammengeführt und
-// auf das exakte Format gebracht. Das Innenteil ist eine eigene Datei; das Cover folgt in Phase 6.
+// auf das exakte Format gebracht. Das Innenteil ist eine eigene Datei, der Umschlag ebenso (`cover.ts`).
 
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +19,8 @@ export const EXPORT_FILES = {
   interior: 'innenteil.pdf',
   interiorCheck: 'innenteil.pruefung.json',
   contactSheet: 'kontaktbogen.png',
+  cover: 'cover.pdf',
+  coverCheck: 'cover.pruefung.json',
 } as const;
 
 export type ExportProgress = { phase: 'render' | 'merge' | 'check'; done: number; total: number };
@@ -48,7 +50,7 @@ export function launchBrowser(): Promise<Browser> {
 }
 
 /** Öffnet eine Druck-URL und wartet auf geladene Schriften und Bilder. */
-async function openPrintPage(browser: Browser, url: string, viewport?: { width: number; height: number }) {
+export async function openPrintPage(browser: Browser, url: string, viewport?: { width: number; height: number }) {
   const page: Page = await browser.newPage(viewport ? { viewport } : {});
   page.setDefaultTimeout(READY_TIMEOUT_MS);
   await page.goto(url, { waitUntil: 'load' });

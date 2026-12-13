@@ -9,3 +9,4 @@ export {
   type RenderMode,
 } from './BookPage.tsx';
 export { ACCENT_PRESETS, DEFAULT_ACCENT, THEME_TOKENS, tokensToCss, type ThemeTokens } from './tokens.ts';
+export { COVER_CSS, CoverSheet, type CoverSheetProps } from './CoverSheet.tsx';

@@ -1017,3 +1017,54 @@ export async function chapterMapSvg(
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">\n${out.join('\n')}\n</svg>`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Umschlag-Rückseite (Phase 6)
+
+export type CoverMapOptions = {
+  /** Größe der Karte (mm): Rückseite samt Beschnitt bis zum Band. */
+  wMm: number;
+  hMm: number;
+  /** Beschnitt/Einschlag (mm) oben und außen; die Route bleibt innerhalb des sicheren Bereichs. */
+  bleedMm: number;
+  accent: string;
+  relief?: ReliefFn | null | undefined;
+};
+
+/** Ganze Route auf „Papier“, ohne Legende: Tagespunkte, Start und Ziel. */
+export async function coverMapSvg(trip: TripDetail, layers: GeoLayers, opts: CoverMapOptions): Promise<string | null> {
+  const { wMm: w, hMm: h, bleedMm: b, accent } = opts;
+  const geo = tripLines(trip).flat();
+  for (const e of trip.entries) if (e.location) geo.push([e.location.lon, e.location.lat]);
+  if (geo.length < 2) return null;
+  const box: Box = { x: 0, y: 0, w, h };
+  const inner: Box = { x: b + 14, y: b + 12, w: w - 2 * b - 28, h: h - b - 22 };
+  const proj = Projection.fit(geo, inner);
+  const view = viewOf(proj, box, 6);
+  const visited = new Set(
+    [...trip.countries, ...trip.entries.map((e) => e.country)].map((c) => findCountry(c)?.iso).filter(Boolean),
+  );
+  const base = await baseMap(layers, {
+    proj,
+    view,
+    area: box,
+    visited,
+    tol: 0.18,
+    relief: opts.relief,
+    id: 'cv',
+    border: 0.22,
+  });
+  const out: string[] = [...base.svg, ...routeSvg(trip, proj, accent, 1.15)];
+  for (const m of dayMarkers(trip, proj, 4)) {
+    out.push(
+      `<circle cx="${f2(m.at[0])}" cy="${f2(m.at[1])}" r="1.1" fill="${C.ink}" stroke="${C.paper}" stroke-width="0.45"/>`,
+    );
+  }
+  const first = proj.p(geo[0]!);
+  const last = proj.p(tripLines(trip).flat().at(-1) ?? geo.at(-1)!);
+  out.push(
+    `<circle cx="${f2(first[0])}" cy="${f2(first[1])}" r="2" fill="${accent}" stroke="${C.paper}" stroke-width="0.7"/>`,
+    `<circle cx="${f2(last[0])}" cy="${f2(last[1])}" r="2" fill="${C.paper}" stroke="${accent}" stroke-width="0.8"/>`,
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(w)}mm" height="${f2(h)}mm" viewBox="0 0 ${f2(w)} ${f2(h)}">\n${out.join('\n')}\n</svg>`;
+}

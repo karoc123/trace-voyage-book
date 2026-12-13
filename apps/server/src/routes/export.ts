@@ -5,9 +5,16 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { BookStore } from '../books/store.ts';
 import { EXPORT_FILES, exportContactSheet, exportInterior, launchBrowser, writeAtomic } from '../export/exporter.ts';
+import { CoverDimsMissingError, exportCover } from '../export/cover.ts';
 import type { JobQueue } from '../export/jobs.ts';
 
-const ExportRequestSchema = z.object({ contactSheet: z.boolean().optional() }).optional();
+const ExportRequestSchema = z
+  .object({
+    /** `interior` (Standard): Innenteil (+ Kontaktbogen); `cover`: Umschlag als eigene PDF. */
+    part: z.enum(['interior', 'cover']).optional(),
+    contactSheet: z.boolean().optional(),
+  })
+  .optional();
 
 export type ExportDeps = {
   store: BookStore;
@@ -65,6 +72,34 @@ export async function runExport(
   }
 }
 
+/** Exportiert den Umschlag (`cover.pdf` + Prüfung); verlangt Maße aus dem Coverrechner. */
+export async function runCoverExport(
+  deps: Omit<ExportDeps, 'jobs'>,
+  bookId: string,
+  opts: { onProgress?: (phase: string, done: number, total: number) => void } = {},
+) {
+  const book = await deps.store.get(bookId);
+  if (!book) throw new Error(`Buch ${bookId} nicht gefunden`);
+  if (!book.cover.dims) throw new CoverDimsMissingError();
+  await deps.store.backup(bookId);
+  // Karte der Rückseite nach den aktuellen Maßen
+  if (book.cover.back.kind === 'map') await deps.refreshMaps?.(bookId);
+  const dir = exportsDir(deps.store.booksDir, bookId);
+  const result = await exportCover({
+    baseUrl: deps.baseUrl(),
+    book,
+    outFile: path.join(dir, EXPORT_FILES.cover),
+    onProgress: (p) => opts.onProgress?.(p.phase, p.done, p.total),
+  });
+  await writeAtomic(path.join(dir, EXPORT_FILES.coverCheck), JSON.stringify(result.check, null, 2) + '\n');
+  const { jpegMd5: _md5, ...images } = result.check.images;
+  return {
+    files: [EXPORT_FILES.cover, EXPORT_FILES.coverCheck],
+    check: { ...result.check, images },
+    timings: result.timings,
+  };
+}
+
 const CONTENT_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.png': 'image/png',
@@ -77,6 +112,14 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportDeps) {
     if (!body.success) return reply.code(400).send({ error: 'Ungültige Anfrage', issues: body.error.issues });
     const { id } = request.params;
     if (!(await deps.store.exists(id))) return reply.code(404).send({ error: 'Buch nicht gefunden' });
+    if (body.data?.part === 'cover') {
+      const book = await deps.store.get(id);
+      if (!book?.cover.dims) return reply.code(409).send({ error: new CoverDimsMissingError().message });
+      const job = deps.jobs.enqueue('export-cover', id, (ctx) =>
+        runCoverExport(deps, id, { onProgress: ctx.progress }),
+      );
+      return reply.code(202).send(job);
+    }
     const job = deps.jobs.enqueue('export', id, (ctx) =>
       runExport(deps, id, { contactSheet: body.data?.contactSheet ?? true, onProgress: ctx.progress }),
     );

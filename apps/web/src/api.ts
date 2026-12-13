@@ -70,7 +70,11 @@ export type ExportJob = {
   state: JobState;
   progress: { phase: string; done: number; total: number } | null;
   error?: string;
-  result?: { files: string[]; textOverflowPages?: number[] };
+  result?: {
+    files: string[];
+    textOverflowPages?: number[];
+    check?: { ok: boolean; issues: string[]; warnings?: string[] };
+  };
 };
 
 export const api = {
@@ -107,8 +111,11 @@ export const api = {
     });
     return { book: data, etag: res.headers.get('etag') };
   },
-  startExport: (id: string) =>
-    request<ExportJob>(`${bookUrl(id)}/export`, json({ contactSheet: false })).then((r) => r.data),
+  /** Export-Job: Innenteil (Standard) oder Umschlag (`cover.pdf`, verlangt Maße aus dem Coverrechner). */
+  startExport: (id: string, part: 'interior' | 'cover' = 'interior') =>
+    request<ExportJob>(`${bookUrl(id)}/export`, json(part === 'cover' ? { part } : { contactSheet: false })).then(
+      (r) => r.data,
+    ),
   job: (jobId: string) => request<ExportJob>(`/api/jobs/${encodeURIComponent(jobId)}`).then((r) => r.data),
   exportUrl: (id: string, file = 'innenteil.pdf') => `${bookUrl(id)}/exports/${encodeURIComponent(file)}`,
   assetUrl: (id: string, file: string) => `${bookUrl(id)}/assets/${encodeURIComponent(file)}`,

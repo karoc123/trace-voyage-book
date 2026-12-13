@@ -13,6 +13,8 @@ import {
   removePage,
   type Book,
   type BookOptions,
+  type Cover,
+  type CoverDims,
   type EntryState,
   type EntryWeight,
   type FocalPoint,
@@ -243,6 +245,86 @@ export function setAvatar(name: string, file: string | undefined): Command {
       if (!t) return;
       if (file) t.avatarAsset = file;
       else delete t.avatarAsset;
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------- Umschlag
+
+/** Buchtitel (gilt für Umschlag und Titelseite); ein Rückentext gleich dem alten Titel zieht mit. */
+export function setBookTitle(title: string): Command {
+  return {
+    label: 'Titel geändert',
+    recipe: (draft) => {
+      const next = title.trim();
+      if (!next || next === draft.title) return;
+      if (draft.cover.spineText === draft.title) draft.cover.spineText = next;
+      draft.title = next;
+    },
+  };
+}
+
+export function setBookSubtitle(subtitle: string): Command {
+  return {
+    label: 'Untertitel geändert',
+    recipe: (draft) => {
+      draft.subtitle = subtitle.trim();
+    },
+  };
+}
+
+type CoverPatch = Partial<Omit<Cover, 'back'>> & { back?: Partial<Cover['back']> };
+
+/** Einstellungen des Umschlags (Titelbild, Rücken, Rückseite, Bildstreifen). */
+export function setCover(patch: CoverPatch, label: string): Command {
+  return {
+    label,
+    recipe: (draft) => {
+      const { back, ...rest } = patch;
+      for (const [k, v] of Object.entries(rest) as [keyof Cover, unknown][]) {
+        if (v === undefined) delete draft.cover[k];
+        else (draft.cover as Record<string, unknown>)[k] = v;
+      }
+      if (back) {
+        for (const [k, v] of Object.entries(back) as [keyof Cover['back'], unknown][]) {
+          if (v === undefined) delete draft.cover.back[k];
+          else (draft.cover.back as Record<string, unknown>)[k] = v;
+        }
+      }
+    },
+  };
+}
+
+/** Titelbild wählen; der Ausschnitt beginnt neu. */
+export function setFrontMedia(media: string): Command {
+  return {
+    label: 'Titelbild gewählt',
+    recipe: (draft) => {
+      draft.cover.frontMedia = media;
+      delete draft.cover.frontCrop;
+    },
+  };
+}
+
+/** Ausschnitt des Titelbilds; Gesten werden ein Undo-Schritt. */
+export function setFrontCrop(zoom: number, offset: { x: number; y: number }): Command {
+  return {
+    label: 'Ausschnitt geändert',
+    group: 'crop:cover',
+    recipe: (draft) => {
+      const round = (v: number) => Math.round(v * 10000) / 10000;
+      draft.cover.frontCrop = { zoom: round(Math.max(1, zoom)), offset: { x: round(offset.x), y: round(offset.y) } };
+    },
+  };
+}
+
+/** Maße aus dem Coverrechner setzen (oder entfernen: Schätzung, Export gesperrt). */
+export function setCoverDims(dims: CoverDims | undefined): Command {
+  return {
+    label: dims ? 'Umschlagmaße übernommen' : 'Umschlagmaße entfernt',
+    recipe: (draft) => {
+      if (dims) draft.cover.dims = { ...dims };
+      else delete draft.cover.dims;
     },
   };
 }

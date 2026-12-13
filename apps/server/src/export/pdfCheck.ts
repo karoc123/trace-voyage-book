@@ -38,7 +38,10 @@ function filters(dict: PDFDict): string[] {
   return [];
 }
 
-export async function checkPdf(bytes: Uint8Array, format: FormatPreset): Promise<PdfCheckResult> {
+/** Abweichende Erwartung (Umschlag): Bogen aus `dims` und genaue Seitenzahl. */
+export type PdfExpect = { wMm: number; hMm: number; bleedMm: number; pages: number };
+
+export async function checkPdf(bytes: Uint8Array, format: FormatPreset, expect?: PdfExpect): Promise<PdfCheckResult> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const ctx = doc.context;
   const lookup = (obj: PDFObject | undefined): PDFObject | undefined => (obj instanceof PDFRef ? ctx.lookup(obj) : obj);
@@ -50,10 +53,10 @@ export async function checkPdf(bytes: Uint8Array, format: FormatPreset): Promise
   };
 
   const issues: string[] = [];
-  const expected = pageSizePt(format);
+  const expected = expect ? { w: round3(mmToPt(expect.wMm)), h: round3(mmToPt(expect.hMm)) } : pageSizePt(format);
   const sizes = new Map<string, { w: number; h: number }>();
   let trimBoxOk = true;
-  const bleedPt = mmToPt(format.bleedMm);
+  const bleedPt = mmToPt(expect ? expect.bleedMm : format.bleedMm);
   const pages = doc.getPages();
   for (const page of pages) {
     const box = page.getMediaBox();
@@ -68,7 +71,11 @@ export async function checkPdf(bytes: Uint8Array, format: FormatPreset): Promise
     }
   }
   if (!trimBoxOk) issues.push('TrimBox passt nicht zum Endformat');
-  for (const issue of pageCountIssues(format, pages.length)) issues.push(`Seitenzahl ${pages.length}: ${issue}`);
+  if (expect) {
+    if (pages.length !== expect.pages) issues.push(`Seitenzahl ${pages.length} statt ${expect.pages}`);
+  } else {
+    for (const issue of pageCountIssues(format, pages.length)) issues.push(`Seitenzahl ${pages.length}: ${issue}`);
+  }
 
   const fonts: FontInfo[] = [];
   const transparency: string[] = [];

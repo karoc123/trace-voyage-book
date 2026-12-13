@@ -4,15 +4,16 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 4 (Editor).** Der Server liest das Data-Repo, liefert Bildderivate und speichert
+**Stand: Phase 6 (Cover).** Der Server liest das Data-Repo, liefert Bildderivate und speichert
 Buchprojekte. `POST /api/books` erzeugt einen vollständigen Buchvorschlag (Titel, Reisende, Reise
 in Zahlen, Karte, Tagesseiten mit Bildmosaiken, Schluss). Der Editor unter `/` ist für das Handy
 gebaut (390 × 844, Touch): Buch anlegen, Übersicht mit Durchsicht, Seiteneditor mit Layout-
 Alternativen, Bildtausch und Ausschnitt, Undo/Redo, Autosave und Export bis zum PDF-Download.
+Karten, Statistik und Kapitel (Phase 5); Cover-Editor mit Umschlag-Export als eigene Datei (Phase 6).
 Export als PDF über die Druck-Route `/print/<bookId>` mit Playwright/Chromium, zusammengefügt mit
 pdf-lib und automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
-[`design/mockups/`](design/mockups/README.md). Cover (Phase 6) und Preflight (Phase 7) sind im
-Editor als Platzhalter sichtbar.
+[`design/mockups/`](design/mockups/README.md). Preflight (Phase 7) ist im Editor als Platzhalter
+sichtbar.
 
 ## Aufbau
 
@@ -56,7 +57,7 @@ Ohne gesetzte Variablen nutzt der Server `fixtures/data` als Data-Repo, `books/`
 | `pnpm fixtures`      | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)                                     |
 | `pnpm demo-book`     | Demo-Buch `durchstich40` anlegen (`[tripId] [bookId]`)                                        |
 | `pnpm auto-book`     | Auto-Layout-Buch anlegen (`<tripId> [bookId] [--no-map] [--chapters=country\|week] [--flat]`) |
-| `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`)                              |
+| `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`); `--cover`: nur Umschlag     |
 | `pnpm contact-sheet` | nur Kontaktbogen `books/<bookId>/exports/kontaktbogen.png`                                    |
 
 `export` und `contact-sheet` brauchen einen Build der SPA (`pnpm build`) und Chromium:
@@ -73,31 +74,31 @@ aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives
 
 ## API
 
-| Endpunkt                                               | Zweck                                                               |
-| ------------------------------------------------------ | ------------------------------------------------------------------- |
-| `GET /api/health`                                      | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar                  |
-| `GET /api/trips`                                       | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild              |
-| `GET /api/trips/:tripId`                               | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen           |
-| `GET /api/media/:tripId/:entryId/:name?w=&overlay=`    | Bild eines Eintrags; ohne `w` das Original                          |
-| `GET /api/media/:tripId/:name?w=&overlay=`             | Bild auf Trip-Ebene (Titelbild)                                     |
-| `GET/POST /api/books`                                  | Bücher listen / aus `{ tripId, formatId? … }` mit Vorschlag anlegen |
-| `POST /api/books/:id/regenerate`                       | neu generieren (sichert vorher, verwirft alle Anpassungen)          |
-| `POST /api/books/:id/entries/:entryId/layout`          | EntryState-Änderung anwenden und nur diesen Eintrag neu setzen      |
-| `GET /api/books/:id/pages/:pageId/alternatives`        | Rangliste alternativer Mosaike einer Bildseite                      |
-| `POST /api/books/:id/pages/:pageId/alternatives/:rank` | Alternative übernehmen (Seite wird `manual`)                        |
-| `GET /api/books/:id/assets/:file`                      | Buch-Assets (Karten-SVG, Profilbilder)                              |
-| `POST /api/books/:id/assets?traveler=`                 | Profilbild hochladen (JPEG/PNG/WebP, ≤ 15 MB), liefert `{ file }`   |
-| `POST /api/books/:id/maps`                             | Karten für `{ options }` neu zeichnen, liefert den Layout-Kontext   |
-| `GET /api/flags/:code`                                 | Landesflagge (ISO-3166-1 alpha-2) aus flag-icons                    |
-| `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                |
-| `GET /api/books/:id/layout-context`                    | Layout-Optionen (Assets, Textmaße) für Neusatz im Browser           |
-| `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                     |
-| `POST /api/books/:id/backups/:file/restore`            | Sicherung wiederherstellen                                          |
-| `GET /api/emoji/:hex.png?bg=`                          | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                     |
-| `POST /api/books/:id/export`                           | Export-Job starten (`{ contactSheet? }`), Antwort 202               |
-| `GET /api/jobs/:id`                                    | Job-Status, Fortschritt, Ergebnis der PDF-Prüfung                   |
-| `GET /api/books/:id/exports/:file`                     | `innenteil.pdf`, `innenteil.pruefung.json`, `kontaktbogen.png`      |
-| `GET /print/:bookId?from=&to=[&view=sheet]`            | Druckansicht (SPA) in echten mm; `view=sheet` Kontaktbogen          |
+| Endpunkt                                               | Zweck                                                                                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                                      | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar                                                 |
+| `GET /api/trips`                                       | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild                                             |
+| `GET /api/trips/:tripId`                               | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen                                          |
+| `GET /api/media/:tripId/:entryId/:name?w=&overlay=`    | Bild eines Eintrags; ohne `w` das Original                                                         |
+| `GET /api/media/:tripId/:name?w=&overlay=`             | Bild auf Trip-Ebene (Titelbild)                                                                    |
+| `GET/POST /api/books`                                  | Bücher listen / aus `{ tripId, formatId? … }` mit Vorschlag anlegen                                |
+| `POST /api/books/:id/regenerate`                       | neu generieren (sichert vorher, verwirft alle Anpassungen)                                         |
+| `POST /api/books/:id/entries/:entryId/layout`          | EntryState-Änderung anwenden und nur diesen Eintrag neu setzen                                     |
+| `GET /api/books/:id/pages/:pageId/alternatives`        | Rangliste alternativer Mosaike einer Bildseite                                                     |
+| `POST /api/books/:id/pages/:pageId/alternatives/:rank` | Alternative übernehmen (Seite wird `manual`)                                                       |
+| `GET /api/books/:id/assets/:file`                      | Buch-Assets (Karten-SVG, Profilbilder)                                                             |
+| `POST /api/books/:id/assets?traveler=`                 | Profilbild hochladen (JPEG/PNG/WebP, ≤ 15 MB), liefert `{ file }`                                  |
+| `POST /api/books/:id/maps`                             | Karten für `{ options }` neu zeichnen, liefert den Layout-Kontext                                  |
+| `GET /api/flags/:code`                                 | Landesflagge (ISO-3166-1 alpha-2) aus flag-icons                                                   |
+| `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                                               |
+| `GET /api/books/:id/layout-context`                    | Layout-Optionen (Assets, Textmaße) für Neusatz im Browser                                          |
+| `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                                                    |
+| `POST /api/books/:id/backups/:file/restore`            | Sicherung wiederherstellen                                                                         |
+| `GET /api/emoji/:hex.png?bg=`                          | Emoji als deckendes PNG (z. B. `2600-fe0f.png`)                                                    |
+| `POST /api/books/:id/export`                           | Export-Job (`{ part?: 'interior'\|'cover', contactSheet? }`), 202                                  |
+| `GET /api/jobs/:id`                                    | Job-Status, Fortschritt, Ergebnis der PDF-Prüfung                                                  |
+| `GET /api/books/:id/exports/:file`                     | `innenteil.pdf`, `innenteil.pruefung.json`, `kontaktbogen.png`, `cover.pdf`, `cover.pruefung.json` |
+| `GET /print/:bookId?from=&to=[&view=sheet\|cover]`     | Druckansicht (SPA) in echten mm; `sheet` Kontaktbogen, `cover` Bogen                               |
 
 Derivate werden auf feste Breiten (160–2560 px) aufgerundet, als JPEG unter `CACHE_DIR/derivatives/`
 abgelegt und mit ETag ausgeliefert. `IMAGE_CONCURRENCY` (Standard 2) begrenzt gleichzeitige
@@ -141,6 +142,20 @@ Editor (Phase 4) arbeitet entweder über die Endpunkte oben oder direkt mit den 
 Profilbilder für die Reisende-Seite: `trips/<id>/travelers/<name-kürzel>.jpg` im Data-Repo.
 `MAP_DOWNLOAD=0` verhindert das Laden von Natural Earth (dann ohne Karte, falls nicht im Cache).
 
+## Cover (Phase 6)
+
+Der Umschlag ist ein Bogen Rückseite | Rücken | Vorderseite mit Einschlag rundum
+(`packages/core/src/cover.ts`, `packages/render/src/CoverSheet.tsx`, Editor `CoverView.tsx`).
+Maßgeblich sind die vier Werte aus dem
+[epubli-Coverrechner](https://www.epubli.com/buch-veroeffentlichen/cover-rechner) (Gesamtbreite,
+Gesamthöhe, Rücken, Beschnitt/Einschlag), einzutragen unter „Cover“. Bis dahin zeigt die Vorschau
+eine deutlich als **Schätzung** markierte Annahme (Einschlag 18 mm, Rücken = Blattzahl ×
+Blattstärke + 6 mm) und der Cover-Export ist gesperrt (API 409). `pnpm export <bookId> --cover`
+bzw. `POST /api/books/:id/export { part: 'cover' }` schreibt `cover.pdf` (eine Seite, exakt die
+eingetragenen Maße, TrimBox = Bogen ohne Einschlag) und `cover.pruefung.json` (Maße, Seitenzahl,
+Transparenz, Schriften, Barcode-Feld frei, dpi des Titelbilds). Die Rückseitenkarte liegt als
+`books/<id>/assets/cover-karte.svg`.
+
 ## Druck und Export (Phase 2)
 
 - **Formate** (`packages/core/src/formats.ts`): Quadrat 205×205 mm (PDF-Seite 211×211 mm,
@@ -151,7 +166,7 @@ Profilbilder für die Reisende-Seite: `trips/<id>/travelers/<name-kürzel>.jpg` 
 - **Export:** Blöcke zu 20 Seiten mit `page.pdf({ preferCSSPageSize: true, printBackground: true })`,
   Zusammenfügen mit pdf-lib (Seitengröße exakt, TrimBox gesetzt), danach automatische Prüfung
   (Seitengröße, Seitenzahl ≥ 36 und durch 4 teilbar, Schriften eingebettet, keine Transparenz,
-  < 250 MB). Der Innenteil ist eine eigene Datei; das Cover folgt in Phase 6.
+  < 250 MB). Der Innenteil ist eine eigene Datei, der Umschlag ebenfalls (siehe unten).
 - **Emoji** werden serverseitig mit sharp aus der Systemschrift „Noto Color Emoji“ als deckendes
   PNG gerendert, weil Chromium Farb-Emoji mit Transparenz ins PDF schreibt. Die Schrift ist im
   Playwright-Image enthalten; lokal das Paket `fonts-noto-color-emoji` installieren oder
