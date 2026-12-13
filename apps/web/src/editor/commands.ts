@@ -9,7 +9,9 @@ import {
   applyBookOptions,
   insertPage,
   movePage,
+  pullImageToPage,
   relayoutEntry,
+  removeImageFromPage,
   removePage,
   type Book,
   type BookOptions,
@@ -17,6 +19,7 @@ import {
   type CoverDims,
   type EntryState,
   type EntryWeight,
+  type FewerImagesOption,
   type FocalPoint,
   type InsertKind,
   type LayoutOptions,
@@ -124,6 +127,48 @@ export function chooseAlternative(pageId: string, alt: PageAlternative, name?: s
       const next = applyAlternative(snapshot(draft), pageId, alt);
       const i = next.pages.findIndex((p) => p.id === pageId);
       if (i >= 0) draft.pages[i] = castDraft(next.pages[i]!);
+    },
+  };
+}
+
+/**
+ * „Ein Bild weniger“ (Reiter „Layout“): die Seite übernimmt die gewählte Aufteilung des Rests, das
+ * verdrängte Bild wandert auf die nächste Bildseite des Eintrags oder eine neue Seite danach.
+ */
+export function dropImage(
+  ctx: EditorContext,
+  pageId: string,
+  option: Pick<FewerImagesOption, 'media' | 'target'>,
+  alt: PageAlternative,
+  name?: string,
+): Command {
+  const where =
+    option.target.kind === 'page'
+      ? ' – Bild auf die nächste Seite verschoben'
+      : option.target.kind === 'new'
+        ? ' – Bild auf neue Seite verschoben'
+        : '';
+  return {
+    label: `${name ? `Layout „${name}“` : 'Ein Bild weniger'}${where}`,
+    recipe: (draft) =>
+      takePages(draft, removeImageFromPage(snapshot(draft), ctx.trip, pageId, option, alt, ctx.layout)),
+  };
+}
+
+/**
+ * „Auf diese Seite holen“ (Reiter „Bilder“): ein Bild des Eintrags kommt auf diese Seite, seine
+ * bisherige Seite wird neu aufgeteilt (leer: entfällt). Ein ausgeschlossenes Bild wird wieder
+ * aufgenommen, ohne den Eintrag neu zu setzen.
+ */
+export function pullImage(ctx: EditorContext, pageId: string, media: string): Command {
+  return {
+    label: 'Bild auf diese Seite geholt',
+    recipe: (draft) => {
+      const book = snapshot(draft);
+      const next = pullImageToPage(book, ctx.trip, pageId, media, ctx.layout);
+      if (next === book) return;
+      if (next.entries !== book.entries) draft.entries = castDraft(next.entries);
+      takePages(draft, next);
     },
   };
 }

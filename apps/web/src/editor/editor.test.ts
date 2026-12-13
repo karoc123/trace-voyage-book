@@ -1,4 +1,4 @@
-import { pageAlternatives, type Book } from '@tvb/core';
+import { fewerImagesOption, pageAlternatives, pageImageSlots, type Book } from '@tvb/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SaveResult } from '../api.ts';
 import { Autosaver } from './autosave.ts';
@@ -6,8 +6,10 @@ import {
   addPage,
   chooseAlternative,
   deletePage,
+  dropImage,
   excludeMedia,
   placeImage,
+  pullImage,
   setAvatar,
   setCrop,
   setFocal,
@@ -122,6 +124,23 @@ describe('Editor-Befehle', () => {
     expect(next.manual).toBe(true);
     expect(next.frames).toMatchObject(alts[1]!.frames);
     expect(step.history.past[0]!.patches.every((p) => p.path[0] === 'pages' && p.path[1] !== undefined)).toBe(true);
+  });
+
+  it('ein Bild weniger und zurückholen sind je ein Undo-Schritt', () => {
+    const book = testBook();
+    const page = book.pages.find((p) => p.layoutId === 'auto-photos' && pageImageSlots(p).length >= 3)!;
+    const opt = fewerImagesOption(book, testTrip, page.id, ctx.layout)!;
+    const a = run(book, EMPTY_HISTORY, dropImage(ctx, page.id, opt, opt.alternatives[0]!));
+    expect(a.history.past).toHaveLength(1);
+    const less = a.book.pages.find((p) => p.id === page.id)!;
+    expect(pageImageSlots(less)).toHaveLength(pageImageSlots(page).length - 1);
+    expect(imageSlots(a.book).some((s) => s.media === opt.media)).toBe(true);
+    const b = run(a.book, a.history, pullImage(ctx, page.id, opt.media));
+    expect(b.history.past).toHaveLength(2);
+    expect(pageImageSlots(b.book.pages.find((p) => p.id === page.id)!).map(([, m]) => m)).toContain(opt.media);
+    const back = undo(b.book, b.history)!;
+    expect(plain(back.book)).toEqual(plain(a.book));
+    expect(plain(undo(back.book, back.history)!.book)).toEqual(plain(book));
   });
 
   it('setzt den Fokus eines Bildes und nullt die Verschiebung des Platzes', () => {

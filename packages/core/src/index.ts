@@ -20,5 +20,6 @@ export * from './mosaic.ts';
 export * from './textMeasure.ts';
 export * from './autoBook.ts';
 export * from './pageOps.ts';
+export * from './imageMoves.ts';
 export * from './cover.ts';
 export * from './preflight.ts';

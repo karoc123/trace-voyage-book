@@ -393,4 +393,64 @@ describe('Editor am Handy', () => {
       await context.close();
     }
   }, 120_000);
+  it('ändert die Bildzahl einer Seite: ein Bild weniger, Undo/Redo, Bild zurückholen', async (ctx) => {
+    if (!browser) return ctx.skip();
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.goto(`${base}/`);
+      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('create-book').tap();
+      await page.getByTestId('overview').waitFor();
+      await page.locator('.pagebtn').nth(3).tap();
+      await page.getByTestId('stage').waitFor();
+
+      // Erste Bildseite mit der Gruppe „Ein Bild weniger“ suchen.
+      const fewer = page.getByTestId('fewer-alternatives').locator('.alt');
+      for (let i = 0; i < 30 && (await fewer.count()) === 0; i++) {
+        await page.getByRole('button', { name: 'Nächste Seite' }).tap();
+        await page.waitForTimeout(150);
+      }
+      expect(await fewer.count()).toBeGreaterThan(0);
+      const chip = await page.getByTestId('page-chip').textContent();
+      const hint = (await page.getByTestId('fewer-hint').textContent()) ?? '';
+      const after = Number(/(\d+) Bilder?\./.exec(hint)?.[1]);
+      await shot(page, '20-ein-bild-weniger');
+      await fewer.first().tap();
+      await expect.poll(() => page.getByTestId('page-chip').textContent()).toBe(chip);
+
+      const slots = page.locator('.slothit');
+      const onPage = () => slots.evaluateAll((els) => els.map((e) => e.getAttribute('data-media')));
+      await page.getByRole('tab', { name: 'Bilder' }).tap();
+      await page.getByTestId('photos').waitFor();
+      await expect.poll(() => slots.count()).toBe(after);
+      const left = await onPage();
+      await page.getByRole('button', { name: 'Rückgängig' }).first().tap();
+      await expect.poll(() => slots.count()).toBe(after + 1);
+      const moved = (await onPage()).find((m) => !left.includes(m));
+      expect(moved).toBeTruthy();
+      await page.getByRole('button', { name: 'Wiederholen' }).first().tap();
+      await expect.poll(() => slots.count()).toBe(after);
+
+      // Das verschobene Bild liegt jetzt auf einer anderen Seite: zurückholen.
+      const photo = page.getByTestId('photos').locator(`.photo[data-media="${moved}"]`);
+      await expect.poll(() => photo.locator('.pageref').count()).toBe(1);
+      await photo.tap();
+      const pull = page.getByTestId('pull-image');
+      await expect.poll(() => pull.isEnabled()).toBe(true);
+      await shot(page, '21-bild-herholen');
+      await pull.tap();
+      await expect.poll(() => slots.count()).toBe(after + 1);
+      await expect.poll(() => photo.getAttribute('class')).toMatch(/\bhere\b/);
+      await expect
+        .poll(() => page.getByTestId('save-state').first().getAttribute('data-state'), { timeout: 10_000 })
+        .toBe('saved');
+      await shot(page, '22-bild-geholt');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
 });

@@ -1086,10 +1086,93 @@ export type PageAlternative = {
   worstDpi: number;
 };
 
+/** Frei berechnete Bildseiten, deren Bilder das Mosaik neu aufteilen darf. */
+export const IMAGE_PAGE_LAYOUTS = ['auto-photos', 'auto-day', 'auto-moments'] as const;
+
+export function isImagePage(page: Pick<Page, 'layoutId'>): boolean {
+  return (IMAGE_PAGE_LAYOUTS as readonly string[]).includes(page.layoutId);
+}
+
+/** Bild-Slots einer Seite als `[slotId, media]` in Slot-Reihenfolge. */
+export function pageImageSlots(page: Pick<Page, 'slots'>): [string, string][] {
+  return Object.entries(page.slots).flatMap(([id, s]) =>
+    s.type === 'image' ? [[id, s.media] as [string, string]] : [],
+  );
+}
+
+/** Höchstzahl Bilder auf einer Bildseite (Gewicht des Eintrags; Momente wie „normal“). */
+export function imagePageCapacity(book: Pick<Book, 'entries'>, page: Pick<Page, 'layoutId' | 'entryId'>): number {
+  const weight = (page.entryId && book.entries[page.entryId]?.weight) || 'normal';
+  const rule = WEIGHT_RULES[weight];
+  return page.layoutId === 'auto-day' ? rule.openerMax : rule.pageMax;
+}
+
+/** Ab dieser Bewertung gilt eine Aufteilung als unbrauchbar (Auflösung, extreme Ausschnitte). */
+export const UNUSABLE_SCORE = 100;
+
+/**
+ * Bildfläche einer frei berechneten Bildseite in Koordinaten einer rechten Seite: Bildseiten und
+ * Momente randabfallend über die ganze Seite (bis in den Bund), der Tagesauftakt unter dem Text.
+ * Beim Auftakt zählt die Oberkante der vorhandenen Bilder, ohne Bilder die Unterkante von Text bzw.
+ * Kopf (wie `planOpener`). `null`: kein Platz für Bilder (langer Text).
+ */
+function imageArea(ctx: Ctx, page: Page): { kind: GroupKind; area: RectMm } | null {
+  if (page.layoutId !== 'auto-day') return { kind: 'photo', area: areaFor(ctx, 'photo', null)! };
+  const imgs = pageImageSlots(page).flatMap(([id]) => (page.frames?.[id] ? [page.frames[id]] : []));
+  let top: number;
+  if (imgs.length > 0) top = Math.min(...imgs.map((f) => f.y));
+  else {
+    const half = halfRowMm(ctx.format);
+    const text = page.frames?.text;
+    const header = page.frames?.header;
+    if (text) top = Math.ceil((text.y + text.h + TEXT_GAP_MM) / half) * half;
+    else if (header) top = Math.ceil((header.y + header.h + 3 - 1) / half) * half;
+    else return null;
+    if (ctx.page.h - top < MIN_OPENER_MOSAIC_MM) return null;
+  }
+  return { kind: 'opener', area: areaFor(ctx, 'opener', top)! };
+}
+
+/** Eine Aufteilung für eine Bildseite, Rahmen bereits für deren Seite (links/rechts) gespiegelt. */
+export type ImagePageLayout = { frames: Frame[]; score: number; signature: string; worstDpi: number };
+
+/**
+ * Rangliste der Aufteilungen, wenn auf der Bildseite `page` an Position `pageIndex` die Bilder
+ * `media` (in dieser Reihenfolge) liegen sollen. Die Fläche kommt von der Seite selbst (siehe
+ * `imageArea`), die Rahmen sind für `pageSide(pageIndex)` gespiegelt. Leer, wenn die Seite keine
+ * Bildseite ist, ein Bild nicht (mehr) zum Buch gehört oder kein Platz für Bilder ist.
+ */
+export function rankImagePage(
+  book: Book,
+  trip: TripDetail,
+  page: Page,
+  pageIndex: number,
+  media: readonly string[],
+  opts: LayoutOptions & { limit?: number } = {},
+): ImagePageLayout[] {
+  if (!isImagePage(page) || media.length === 0) return [];
+  const ctx = makeCtx(book, trip, opts);
+  const byKey = new Map<string, Img>();
+  for (const e of trip.entries) for (const img of entryImages(book, e)) byKey.set(img.key, img);
+  const imgs = media.map((m) => byKey.get(m));
+  if (imgs.some((i) => !i)) return [];
+  const where = imageArea(ctx, page);
+  if (!where) return [];
+  const side = pageSide(pageIndex);
+  const weight = (page.entryId && book.entries[page.entryId]?.weight) || 'normal';
+  return rankGroup(ctx, where.kind, imgs as Img[], where.area, weight, [], opts.limit ?? 1).map((g) => ({
+    frames: g.frames.map((f) => frame(mirrorRect(f, ctx.page.w, side))),
+    score: g.score,
+    signature: g.signature,
+    worstDpi: g.worstDpi,
+  }));
+}
+
 /**
  * Rangliste der Aufteilungen für die Bilder einer frei berechneten Bildseite (`auto-photos`,
  * `auto-day`, `auto-moments`): gleiche Bilder, gleiche Fläche, verschiedene Aufteilungen.
  * Platz 0 ist die beste Variante; der Editor zeigt die übrigen als „Alternativen“.
+ * Andere Bildzahlen: `fewerImagesOption` und `pullImageToPage` (imageMoves.ts).
  */
 export function pageAlternatives(
   book: Book,
@@ -1097,34 +1180,21 @@ export function pageAlternatives(
   pageId: string,
   opts: LayoutOptions & { limit?: number } = {},
 ): PageAlternative[] {
-  const ctx = makeCtx(book, trip, opts);
   const index = book.pages.findIndex((p) => p.id === pageId);
   const page = book.pages[index];
-  if (!page || !['auto-photos', 'auto-day', 'auto-moments'].includes(page.layoutId)) return [];
-  const side = pageSide(index);
-  const ids = Object.keys(page.slots).filter((id) => page.slots[id]?.type === 'image');
-  const byKey = new Map<string, Img>();
-  for (const e of trip.entries) for (const img of entryImages(book, e)) byKey.set(img.key, img);
-  const images = ids.map((id) => {
-    const s = page.slots[id];
-    return s?.type === 'image' ? byKey.get(s.media) : undefined;
-  });
-  if (images.length === 0 || images.some((i) => !i)) return [];
-  const imgs = images as Img[];
-  const weight = (page.entryId && book.entries[page.entryId]?.weight) || 'normal';
-  // Fläche aus den bisherigen Rahmen ableiten (randabfallend bzw. unter dem Text). Ältere Bücher
-  // mit Steg am Bund bekommen so wieder randabfallende Alternativen.
-  const current = ids
-    .map((id) => page.frames?.[id])
-    .filter((f): f is Frame => !!f)
-    .map((f) => mirrorRect(f, ctx.page.w, side));
-  const minY = Math.min(...current.map((f) => f.y));
-  const kind: GroupKind = page.layoutId === 'auto-day' ? 'opener' : 'photo';
-  const area = kind === 'opener' ? areaFor(ctx, 'opener', minY)! : areaFor(ctx, 'photo', null)!;
-  const limit = opts.limit ?? 6;
-  return rankGroup(ctx, kind, imgs, area, weight, [], limit).map((g, rank) => {
+  if (!page) return [];
+  const slots = pageImageSlots(page);
+  const ranked = rankImagePage(
+    book,
+    trip,
+    page,
+    index,
+    slots.map(([, m]) => m),
+    { ...opts, limit: opts.limit ?? 6 },
+  );
+  return ranked.map((g, rank) => {
     const frames: Record<string, Frame> = {};
-    ids.forEach((id, i) => (frames[id] = frame(mirrorRect(g.frames[i]!, ctx.page.w, side))));
+    slots.forEach(([id], i) => (frames[id] = g.frames[i]!));
     return { rank, score: g.score, signature: g.signature, frames, worstDpi: g.worstDpi };
   });
 }

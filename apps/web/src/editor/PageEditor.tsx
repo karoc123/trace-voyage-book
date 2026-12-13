@@ -4,13 +4,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrag, useGesture } from '@use-gesture/react';
 import {
+  fewerImagesOption,
   getFormat,
   isFixedPage,
   pageAlternatives,
   pageCountIssues,
   pageSide,
+  pullImageCheck,
   type Book,
   type EntryWeight,
+  type MediaItem,
   type PageAlternative,
   type TripDetail,
 } from '@tvb/core';
@@ -19,9 +22,11 @@ import {
   addPage,
   chooseAlternative,
   deletePage,
+  dropImage,
   excludeMedia,
   includeMedia,
   placeImage,
+  pullImage,
   setCaption,
   setCrop,
   setFocal,
@@ -139,6 +144,12 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const cropGeom = crop ? slots.find((s) => s.slotId === crop) : undefined;
 
   const onSlot = (g: SlotGeom) => {
+    if (picked && isExcludedIn(book, picked)) {
+      // Ausgeschlossene Bilder kommen nur über „Auf diese Seite holen“ oder „Wiederherstellen“ zurück.
+      setPicked(null);
+      setSelected(g.slotId);
+      return;
+    }
     if (picked) {
       run(placeImage(page.id, g.slotId, picked));
       setPicked(null);
@@ -289,7 +300,15 @@ export function PageEditor({ pageId }: { pageId: string }) {
               ))}
             </div>
             <div className="sheet-body">
-              {tab === 'layout' && <LayoutTab book={book} trip={trip} ctx={ctx} pageIndex={index} />}
+              {tab === 'layout' && (
+                <LayoutTab
+                  book={book}
+                  trip={trip}
+                  ctx={ctx}
+                  pageIndex={index}
+                  prefer={slots.find((g) => g.slotId === selected)?.media ?? undefined}
+                />
+              )}
               {tab === 'images' && (
                 <ImagesTab
                   book={book}
@@ -318,6 +337,22 @@ export function PageEditor({ pageId }: { pageId: string }) {
 
 type TabProps = { book: Book; trip: TripDetail; ctx: EditorContext; pageIndex: number };
 
+/** Ist das Bild (`<entryId>/<name>`) in seinem Eintrag ausgeschlossen? */
+function isExcludedIn(book: Book, key: string): boolean {
+  const cut = key.indexOf('/');
+  const state = book.entries[key.slice(0, cut)];
+  return !!state && (state.excludedMedia.includes(key) || state.excludedMedia.includes(key.slice(cut + 1)));
+}
+
+/** Anzeigename eines Bildes: Beschreibung oder „Bild n“ (Position im Eintrag). */
+function mediaLabel(trip: TripDetail, media: ReadonlyMap<string, MediaItem>, key: string): string {
+  const desc = media.get(key)?.description.trim();
+  if (desc) return desc;
+  const entry = trip.entries.find((e) => key.startsWith(`${e.id}/`));
+  const i = entry ? entry.media.findIndex((m) => `${entry.id}/${m.name}` === key) : -1;
+  return `Bild ${i + 1}`;
+}
+
 const close = (a: number, b: number) => Math.abs(a - b) < 0.05;
 
 function isCurrent(book: Book, pageIndex: number, alt: PageAlternative) {
@@ -328,13 +363,19 @@ function isCurrent(book: Book, pageIndex: number, alt: PageAlternative) {
   });
 }
 
-function LayoutTab({ book, trip, ctx, pageIndex }: TabProps) {
+function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?: string | undefined }) {
   const page = book.pages[pageIndex]!;
+  const media = useEditor((s) => s.media);
   const alts = useMemo(
     () => pageAlternatives(book, trip, page.id, { ...ctx.layout, limit: 8 }),
     // Alternativen hängen von dieser Seite und dem Buch-Kontext ab, nicht von anderen Seiten.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [page, pageIndex, book.media, book.entries, ctx, trip],
+  );
+  // Ein Bild weniger: hängt auch von der nächsten Bildseite ab (passt das Bild dorthin?).
+  const fewer = useMemo(
+    () => fewerImagesOption(book, trip, page.id, { ...ctx.layout, ...(prefer ? { prefer } : {}) }),
+    [book, trip, page.id, ctx, prefer],
   );
   const format = getFormat(book.formatId);
   if (alts.length === 0) {
@@ -347,6 +388,9 @@ function LayoutTab({ book, trip, ctx, pageIndex }: TabProps) {
   }
   const others = pageSlots(book, pageIndex, new Map()).filter((g) => g.kind !== 'image');
   const names = altNames(alts);
+  const fewerNames = fewer ? altNames(fewer.alternatives) : [];
+  const targetPage = fewer?.target.kind === 'page' ? fewer.target.pageId : undefined;
+  const targetIndex = targetPage ? book.pages.findIndex((p) => p.id === targetPage) : -1;
   return (
     <>
       <p className="hint">
@@ -379,6 +423,35 @@ function LayoutTab({ book, trip, ctx, pageIndex }: TabProps) {
           );
         })}
       </div>
+      {fewer && (
+        <>
+          <p className="hint fewer" data-testid="fewer-hint">
+            <b>Ein Bild weniger · {fewer.count === 1 ? '1 Bild' : `${fewer.count} Bilder`}.</b> „
+            {mediaLabel(trip, media, fewer.media)}“{' '}
+            {fewer.target.kind === 'page'
+              ? `rückt auf Seite ${targetIndex + 1}, die neu aufgeteilt wird.`
+              : fewer.target.kind === 'new'
+                ? 'kommt auf eine neue Bildseite direkt danach.'
+                : 'fällt hier weg und bleibt auf seiner Eintragsseite.'}{' '}
+            {prefer && prefer === fewer.media
+              ? '(im Reiter „Bilder“ gewählt)'
+              : 'Anderes Bild: im Reiter „Bilder“ einen Platz antippen.'}
+          </p>
+          <div className="carousel" data-testid="fewer-alternatives">
+            {fewer.alternatives.map((alt, k) => (
+              <button
+                key={alt.signature}
+                className="alt"
+                onClick={() => run(dropImage(ctx, page.id, fewer, alt, fewerNames[k]))}
+              >
+                <MiniPage format={format} alt={alt} others={others} />
+                {fewerNames[k]}
+                {alt.worstDpi < format.dpiWarn && <span className="now warn">{Math.round(alt.worstDpi)} dpi</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -450,20 +523,24 @@ function ImagesTab({
 
   const onPage = new Set(slots.map((g) => g.media).filter((m): m is string => !!m));
   const keys = entry ? entry.media.map((m) => `${entry.id}/${m.name}`) : [...onPage];
-  const isExcluded = (key: string) =>
-    !!state && (state.excludedMedia.includes(key) || state.excludedMedia.includes(key.slice(key.indexOf('/') + 1)));
+  const isExcluded = (key: string) => !!state && isExcludedIn(book, key);
   const label = (key: string, i: number) => media.get(key)?.description.trim() || `Bild ${i + 1}`;
 
   const selGeom = selected ? slots.find((g) => g.slotId === selected) : undefined;
   const focus = picked ?? selGeom?.media ?? null;
   const focusLabel = focus ? label(focus, keys.indexOf(focus)) : '';
+  const focusExcluded = !!focus && isExcluded(focus);
+
+  // „Auf diese Seite holen“ für ein gewähltes Bild, das nicht auf dieser Seite liegt.
+  const canPullHere = !!entry && (page.layoutId === 'auto-photos' || page.layoutId === 'auto-day');
+  const pullTarget = canPullHere && picked && !onPage.has(picked) ? picked : null;
+  const pull = useMemo(
+    () => (pullTarget ? pullImageCheck(book, trip, page.id, pullTarget, ctx.layout) : null),
+    [book, trip, page.id, pullTarget, ctx],
+  );
 
   const onPhoto = (key: string) => {
-    if (isExcluded(key) && entry) {
-      run(includeMedia(ctx, entry.id, key));
-      return;
-    }
-    if (selGeom && !picked) {
+    if (selGeom && !picked && !isExcluded(key)) {
       run(placeImage(page.id, selGeom.slotId, key));
       return;
     }
@@ -471,10 +548,19 @@ function ImagesTab({
   };
 
   let hint: ReactNode;
-  if (picked) {
+  if (picked && focusExcluded) {
     hint = (
       <>
-        <b>„{focusLabel}“ gewählt.</b> Tippe auf einen Platz in der Seite, um es einzusetzen oder zu tauschen.
+        <b>„{focusLabel}“ ist ausgeschlossen.</b>{' '}
+        {canPullHere ? '„Auf diese Seite holen“ nimmt es nur hier wieder auf, ' : ''}„Wiederherstellen“ setzt den ganzen
+        Eintrag neu.
+      </>
+    );
+  } else if (picked) {
+    hint = (
+      <>
+        <b>„{focusLabel}“ gewählt.</b> Tippe auf einen Platz in der Seite, um es einzusetzen oder zu tauschen
+        {pull?.ok ? ' – oder hole es mit einem Platz mehr auf diese Seite.' : '.'}
       </>
     );
   } else if (selGeom) {
@@ -545,10 +631,22 @@ function ImagesTab({
             <Icon name="star" small /> Hauptbild
           </button>
         )}
-        {entry && (
+        {entry && focusExcluded && (
           <button
             className="btn ghost"
-            disabled={!focus || isExcluded(focus)}
+            onClick={() => {
+              if (!focus) return;
+              run(includeMedia(ctx, entry.id, focus));
+              setPicked(null);
+            }}
+          >
+            <Icon name="restore" small /> Wiederherstellen
+          </button>
+        )}
+        {entry && !focusExcluded && (
+          <button
+            className="btn ghost"
+            disabled={!focus}
             onClick={() => {
               if (!focus) return;
               run(excludeMedia(ctx, entry.id, focus));
@@ -560,6 +658,23 @@ function ImagesTab({
           </button>
         )}
       </div>
+      {pullTarget && pull && (
+        <div className="actions">
+          <button
+            className="btn primary"
+            data-testid="pull-image"
+            disabled={!pull.ok}
+            onClick={() => {
+              if (!pull.ok) return;
+              run(pullImage(ctx, page.id, pullTarget));
+              setPicked(null);
+            }}
+          >
+            <Icon name="plus" small /> Auf diese Seite holen
+          </button>
+        </div>
+      )}
+      {pull && !pull.ok && <p className="hint pullhint">{pull.reason}</p>}
     </>
   );
 }
