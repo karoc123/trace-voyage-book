@@ -5,6 +5,7 @@ import type {
   BookSummary,
   CreateBookRequest,
   LayoutContext,
+  TrashEntry,
   TripDetail,
   TripSummary,
 } from '@tvb/core';
@@ -99,6 +100,11 @@ export const api = {
     return { status: 'saved', etag: res.headers.get('etag') };
   },
   deleteBook: (id: string) => request<void>(bookUrl(id), { method: 'DELETE' }),
+  /** „Zuletzt gelöscht“ (Papierkorb unter `books/.trash/`). */
+  trash: () => request<TrashEntry[]>('/api/trash').then((r) => r.data),
+  restoreTrash: (trashId: string) =>
+    request<Book>(`/api/trash/${encodeURIComponent(trashId)}/restore`, { method: 'POST' }).then((r) => r.data),
+  purgeTrash: (trashId: string) => request<void>(`/api/trash/${encodeURIComponent(trashId)}`, { method: 'DELETE' }),
   layoutContext: (id: string) => request<LayoutContext>(`${bookUrl(id)}/layout-context`).then((r) => r.data),
   regenerate: async (id: string): Promise<VersionedBook> => {
     const { data, res } = await request<{ book: Book }>(`${bookUrl(id)}/regenerate`, { method: 'POST' });

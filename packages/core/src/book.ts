@@ -173,6 +173,17 @@ export const BookSummarySchema = z.object({
 });
 export type BookSummary = z.infer<typeof BookSummarySchema>;
 
+/** Eintrag unter „Zuletzt gelöscht“ (`GET /api/trash`); `trashId` ist der Ordnername in `books/.trash/`. */
+export const TrashEntrySchema = z.object({
+  trashId: z.string(),
+  id: z.string(),
+  tripId: z.string(),
+  title: z.string(),
+  pageCount: z.number().int(),
+  deletedAt: z.string(),
+});
+export type TrashEntry = z.infer<typeof TrashEntrySchema>;
+
 /** Anfrage für `POST /api/books`. */
 export const CreateBookRequestSchema = z.object({
   tripId: z.string().min(1),

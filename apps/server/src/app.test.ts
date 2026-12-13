@@ -205,6 +205,28 @@ describe('API gegen synthetisches Data-Repo', () => {
 
     expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
     expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}` })).statusCode).toBe(404);
+
+    // „Zuletzt gelöscht“: auflisten, zurückholen, erneut löschen und endgültig entfernen.
+    const trash = (await app.inject({ url: '/api/trash' })).json<{ trashId: string; id: string; title: string }[]>();
+    const item = trash.find((t) => t.id === book.id)!;
+    expect(item).toMatchObject({ title: book.title });
+    const back = await app.inject({ method: 'POST', url: `/api/trash/${item.trashId}/restore` });
+    expect(back.statusCode).toBe(200);
+    expect(back.headers.etag).toBeTruthy();
+    expect(back.json()).toMatchObject({ id: book.id, title: book.title });
+    expect((await app.inject({ url: `/api/books/${book.id}` })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/trash/${item.trashId}/restore` })).statusCode).toBe(404);
+
+    expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
+    const again = (await app.inject({ url: '/api/trash' })).json<{ trashId: string; id: string }[]>();
+    const second = again.find((t) => t.id === book.id)!;
+    expect((await app.inject({ method: 'DELETE', url: `/api/trash/${second.trashId}` })).statusCode).toBe(204);
+    expect((await app.inject({ url: '/api/trash' })).json<{ id: string }[]>().some((t) => t.id === book.id)).toBe(
+      false,
+    );
+    expect((await app.inject({ method: 'DELETE', url: `/api/trash/${second.trashId}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: '/api/trash/..%2Fbooks' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/trash/%2E%2E/restore' })).statusCode).toBe(404);
   });
 
   it('erzeugt beim Anlegen einen Vorschlag und bietet die Editor-Schnittstellen an', async () => {

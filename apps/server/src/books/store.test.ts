@@ -96,6 +96,67 @@ describe('BookStore', () => {
     await expect(store.remove('abc123def456')).rejects.toBeInstanceOf(BookNotFoundError);
   });
 
+  it('listet den Papierkorb, holt Bücher zurück und löscht endgültig', async () => {
+    await store.save(book('abc123def456', 'Erstes'));
+    await store.save(book('zzz999yyy888', 'Zweites'));
+    await mkdir(path.join(tmp, 'abc123def456', 'assets'), { recursive: true });
+    await writeFile(path.join(tmp, 'abc123def456', 'assets', 'karte-links.svg'), '<svg/>');
+    await store.remove('abc123def456');
+    clock += 60_000;
+    await store.remove('zzz999yyy888');
+
+    const trash = await store.listTrash();
+    expect(trash.map((t) => [t.id, t.title])).toEqual([
+      ['zzz999yyy888', 'Zweites'],
+      ['abc123def456', 'Erstes'],
+    ]);
+    expect(trash[1]).toMatchObject({ tripId: 'trip-a', pageCount: 0, deletedAt: '2026-03-01T10:00:00.000Z' });
+    expect(trash[1]!.trashId).toBe('abc123def456-2026-03-01T10-00-00-000Z');
+
+    const restored = await store.restoreTrash(trash[1]!.trashId);
+    expect(restored.book.id).toBe('abc123def456');
+    expect((await store.get('abc123def456'))?.title).toBe('Erstes');
+    expect(await readdir(path.join(tmp, 'abc123def456', 'assets'))).toEqual(['karte-links.svg']);
+    expect((await store.listTrash()).map((t) => t.id)).toEqual(['zzz999yyy888']);
+
+    await store.purgeTrash(trash[0]!.trashId);
+    expect(await store.listTrash()).toEqual([]);
+    expect(await store.get('zzz999yyy888')).toBeNull();
+    await expect(store.purgeTrash(trash[0]!.trashId)).rejects.toBeInstanceOf(BookNotFoundError);
+    await expect(store.restoreTrash(trash[0]!.trashId)).rejects.toBeInstanceOf(BookNotFoundError);
+  });
+
+  it('vergibt beim Zurückholen eine neue ID, wenn die alte wieder belegt ist', async () => {
+    await store.save(book('abc123def456', 'Erste Fassung'));
+    await store.remove('abc123def456');
+    await store.save(book('abc123def456', 'Neu angelegt'));
+    // Zweimal im selben Augenblick gelöscht: zwei Einträge, keiner überschrieben.
+    await store.remove('abc123def456');
+    await store.save(book('abc123def456', 'Aktuell'));
+
+    const trash = await store.listTrash();
+    expect(trash.map((t) => t.title).sort()).toEqual(['Erste Fassung', 'Neu angelegt']);
+    const restored = await store.restoreTrash(trash.find((t) => t.title === 'Erste Fassung')!.trashId);
+    expect(restored.book.id).not.toBe('abc123def456');
+    expect(restored.book.id).toMatch(/^[0-9a-z]{6,32}$/);
+    expect((await store.get(restored.book.id))?.title).toBe('Erste Fassung');
+    expect((await store.get('abc123def456'))?.title).toBe('Aktuell');
+    expect((await store.list()).map((b) => b.title).sort()).toEqual(['Aktuell', 'Erste Fassung']);
+  });
+
+  it('weist ungültige Papierkorb-IDs ab und überspringt fremde Ordner', async () => {
+    await mkdir(path.join(tmp, '.trash', 'kaputt-ordner'), { recursive: true });
+    await mkdir(path.join(tmp, '.trash', 'abc123def456-2026-03-01T10-00-00-000Z'), { recursive: true });
+    const skipped: string[] = [];
+    expect(await store.listTrash((id) => skipped.push(id))).toEqual([]);
+    expect(skipped).toEqual(['abc123def456-2026-03-01T10-00-00-000Z']);
+    for (const bad of ['..', '../abc123def456', 'kaputt-ordner', 'abc123def456', 'ABC123DEF456-2026-03-01T10-00-00-000Z']) {
+      await expect(store.restoreTrash(bad)).rejects.toBeInstanceOf(BookNotFoundError);
+      await expect(store.purgeTrash(bad)).rejects.toBeInstanceOf(BookNotFoundError);
+    }
+    expect(await readdir(path.join(tmp, '.trash'))).toHaveLength(2);
+  });
+
   it('lässt nur einfache Asset-Dateinamen zu', () => {
     expect(store.assetPath('abc123def456', 'karte-links.svg')).toBe(
       path.join(tmp, 'abc123def456', 'assets', 'karte-links.svg'),

@@ -14,6 +14,7 @@ import {
   type Book,
   type BookSummary,
   type LayoutContext,
+  type TrashEntry,
 } from '@tvb/core';
 import type { BookGenerator } from '../books/generate.ts';
 import { BookConflictError, BookNotFoundError, type BookStore, type VersionedBook } from '../books/store.ts';
@@ -213,6 +214,28 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
   app.delete<IdParams>('/api/books/:id', async (request, reply) => {
     try {
       await store.remove(request.params.id);
+      return reply.code(204).send();
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  // „Zuletzt gelöscht“: Papierkorb unter books/.trash/ auflisten, zurückholen, endgültig löschen.
+  app.get('/api/trash', async (): Promise<TrashEntry[]> =>
+    store.listTrash((trashId, err) => app.log.warn({ err, trashId }, 'Papierkorb-Eintrag unlesbar, übersprungen')),
+  );
+
+  app.post<{ Params: { trashId: string } }>('/api/trash/:trashId/restore', async (request, reply) => {
+    try {
+      return sendVersioned(reply, await store.restoreTrash(request.params.trashId));
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { trashId: string } }>('/api/trash/:trashId', async (request, reply) => {
+    try {
+      await store.purgeTrash(request.params.trashId);
       return reply.code(204).send();
     } catch (err) {
       return handleError(reply, err);

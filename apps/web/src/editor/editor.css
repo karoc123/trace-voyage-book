@@ -1275,6 +1275,38 @@ a.btn {
   gap: 4px;
   padding-right: 4px;
 }
+.sectiontitle.disclosure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 32px);
+  min-height: var(--ui-hit);
+  margin-top: 6px;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+  text-align: left;
+}
+.sectiontitle.disclosure .ui-icon {
+  transform: rotate(90deg);
+  transition: transform 0.15s;
+}
+.sectiontitle.disclosure[aria-expanded='false'] .ui-icon {
+  transform: none;
+}
+.trashrow .btn.small {
+  flex: none;
+}
+.trash .warnline {
+  margin: 0 12px 8px;
+}
 .rowlink {
   display: flex;
   align-items: center;

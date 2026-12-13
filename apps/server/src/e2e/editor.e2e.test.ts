@@ -612,4 +612,75 @@ describe('Editor am Handy', () => {
       await context.close();
     }
   }, 120_000);
+  it('holt gelöschte Bücher unter „Zuletzt gelöscht“ zurück und löscht endgültig', async (ctx) => {
+    if (!browser || !app) return ctx.skip();
+    const trips = (await app.inject({ url: '/api/trips' })).json<{ id: string }[]>();
+    const create = async (title: string) => {
+      const res = await app!.inject({
+        method: 'POST',
+        url: '/api/books',
+        payload: { tripId: trips[0]!.id, formatId: 'epubli-quadrat-205', title },
+      });
+      expect(res.statusCode).toBe(201);
+      return res.json<{ id: string }>().id;
+    };
+    const keepId = await create('Papierkorb-Probe');
+    const goneId = await create('Endgültig-weg');
+
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.goto(`${base}/`);
+      const start = page.getByTestId('start');
+      const bookRow = (title: string) => start.locator('li.bookrow:not(.trashrow)', { hasText: title });
+      const trashRow = (title: string) => start.locator('li.trashrow', { hasText: title });
+
+      // Beide Bücher löschen; der Hinweis nennt „Zuletzt gelöscht“.
+      for (const title of ['Papierkorb-Probe', 'Endgültig-weg']) {
+        await bookRow(title).getByTestId('book-delete').tap();
+        const confirm = page.getByTestId('book-delete-confirm');
+        await expect.poll(() => confirm.textContent()).toContain('Zuletzt gelöscht');
+        await page.getByTestId('book-delete-ok').tap();
+        await expect.poll(() => bookRow(title).count()).toBe(0);
+      }
+
+      const toggle = start.getByRole('button', { name: /^Zuletzt gelöscht \(\d+\)$/ });
+      await toggle.waitFor();
+      expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(await trashRow('Papierkorb-Probe').count()).toBe(0);
+      await toggle.tap();
+      await trashRow('Papierkorb-Probe').waitFor();
+      await trashRow('Endgültig-weg').waitFor();
+      await trashRow('Papierkorb-Probe').scrollIntoViewIfNeeded();
+      await shot(page, '31-zuletzt-geloescht');
+
+      // Wiederherstellen: zurück in der Bücherliste, auf dem Server lesbar.
+      await trashRow('Papierkorb-Probe').getByRole('button', { name: 'Wiederherstellen', exact: true }).tap();
+      await expect.poll(() => trashRow('Papierkorb-Probe').count()).toBe(0);
+      await bookRow('Papierkorb-Probe').waitFor();
+      expect((await app.inject({ url: `/api/books/${keepId}` })).statusCode).toBe(200);
+
+      // Endgültig löschen: Rückfrage, Abbrechen ändert nichts, dann weg.
+      const purge = trashRow('Endgültig-weg').getByRole('button', { name: 'Endgültig löschen', exact: true });
+      await purge.tap();
+      const confirm = page.getByTestId('trash-purge-confirm');
+      await confirm.waitFor();
+      await shot(page, '32-endgueltig-loeschen');
+      await confirm.getByRole('button', { name: 'Abbrechen', exact: true }).tap();
+      await expect.poll(() => confirm.count()).toBe(0);
+      expect(await trashRow('Endgültig-weg').count()).toBe(1);
+      await purge.tap();
+      await page.getByTestId('trash-purge-ok').tap();
+      await expect.poll(() => trashRow('Endgültig-weg').count()).toBe(0);
+      const trash = (await app.inject({ url: '/api/trash' })).json<{ id: string }[]>();
+      expect(trash.some((t) => t.id === goneId)).toBe(false);
+      expect(trash.some((t) => t.id === keepId)).toBe(false);
+      expect((await app.inject({ url: `/api/books/${goneId}` })).statusCode).toBe(404);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
 });

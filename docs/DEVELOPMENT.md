@@ -86,7 +86,10 @@ für den Merger und den E2E-Export, sofern `pdftoppm` installiert ist.
 | `POST /api/books/:id/assets?traveler=`                 | Profilbild hochladen (JPEG/PNG/WebP, ≤ 15 MB), liefert `{ file }`                                  |
 | `POST /api/books/:id/maps`                             | Karten für `{ options }` neu zeichnen, liefert den Layout-Kontext                                  |
 | `GET /api/flags/:code`                                 | Landesflagge (ISO-3166-1 alpha-2) aus flag-icons                                                   |
-| `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                                               |
+| `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/` („Zuletzt gelöscht“)                          |
+| `GET /api/trash`                                       | „Zuletzt gelöscht“: `{ trashId, id, title, tripId, pageCount, deletedAt }[]`, neueste zuerst       |
+| `POST /api/trash/:trashId/restore`                     | zurückholen; ist die ID wieder belegt, bekommt das Buch eine neue                                  |
+| `DELETE /api/trash/:trashId`                           | endgültig löschen (Ordner samt Sicherungen und Exporten)                                           |
 | `GET /api/books/:id/layout-context`                    | Layout-Optionen (Assets, Textmaße) für Neusatz im Browser                                          |
 | `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                                                    |
 | `POST /api/books/:id/backups/:file/restore`            | Sicherung wiederherstellen                                                                         |

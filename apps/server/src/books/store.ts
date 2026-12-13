@@ -5,15 +5,29 @@
 //   books/<bookId>/assets/<Datei>                    (erzeugte Karten, Auto-Layout)
 //
 // Geschrieben wird immer das ganze Dokument, atomar (temporäre Datei + rename). Gelöschte Bücher
-// werden nach `books/.trash/` verschoben statt endgültig entfernt.
+// werden nach `books/.trash/<bookId>-<Zeitstempel>/` verschoben („Zuletzt gelöscht“) und erst
+// von dort auf ausdrücklichen Wunsch endgültig entfernt.
 
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isValidId, migrateBook, type BackupInfo, type Book, type BookSummary } from '@tvb/core';
+import {
+  BookSchemaError,
+  createId,
+  isValidId,
+  migrateBook,
+  type BackupInfo,
+  type Book,
+  type BookSummary,
+  type TrashEntry,
+} from '@tvb/core';
 
 export const MAX_BACKUPS = 10;
 const BACKUP_RE = /^book-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.json$/;
+/** Ordnername im Papierkorb: `<bookId>-<Zeitstempel wie bei Sicherungen>`. */
+/** Sperrschlüssel für Wiederherstellen/Entfernen (keine gültige Buch-ID). */
+const TRASH_LOCK = '.trash';
+const TRASH_RE = /^([0-9a-z]{6,32})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
 
 export class BookNotFoundError extends Error {
   constructor(id: string) {
@@ -46,8 +60,11 @@ function backupName(date: Date): string {
 
 function backupDate(file: string): string | undefined {
   const m = BACKUP_RE.exec(file);
-  if (!m?.[1]) return undefined;
-  const [d, t] = m[1].split('T') as [string, string];
+  return m?.[1] ? stampDate(m[1]) : undefined;
+}
+
+function stampDate(stamp: string): string {
+  const [d, t] = stamp.split('T') as [string, string];
   const [hh, mm, ss, ms] = t.replace('Z', '').split('-');
   return `${d}T${hh}:${mm}:${ss}.${ms}Z`;
 }
@@ -191,12 +208,95 @@ export class BookStore {
     });
   }
 
-  /** Verschiebt das Buch nach `.trash/` (wiederherstellbar von Hand). */
+  /** Verschiebt das Buch nach `.trash/` (wiederherstellbar unter „Zuletzt gelöscht“). */
   async remove(id: string): Promise<void> {
     if (!(await this.exists(id))) throw new BookNotFoundError(id);
-    const trash = path.join(this.booksDir, '.trash');
-    await mkdir(trash, { recursive: true });
-    await rename(this.dir(id), path.join(trash, `${id}-${backupName(this.now()).slice(5, -5)}`));
+    await this.lock(id, async () => {
+      await mkdir(this.trashDir, { recursive: true });
+      let time = this.now().getTime();
+      let target = `${id}-${backupName(new Date(time)).slice(5, -5)}`;
+      while (await exists(path.join(this.trashDir, target))) target = `${id}-${backupName(new Date(++time)).slice(5, -5)}`;
+      await rename(this.dir(id), path.join(this.trashDir, target));
+    });
+  }
+
+  private get trashDir(): string {
+    return path.join(this.booksDir, '.trash');
+  }
+
+  /** Ordner eines Papierkorb-Eintrags; nur Namen nach {@link TRASH_RE} (kein Traversal). */
+  private trashPath(trashId: string): string {
+    if (!TRASH_RE.test(trashId)) throw new BookNotFoundError(trashId);
+    return path.join(this.trashDir, trashId);
+  }
+
+  /** „Zuletzt gelöscht“, neueste zuerst. Unlesbare Einträge werden übersprungen. */
+  async listTrash(onInvalid?: (trashId: string, err: unknown) => void): Promise<TrashEntry[]> {
+    let names: string[];
+    try {
+      names = await readdir(this.trashDir);
+    } catch {
+      return [];
+    }
+    const out: TrashEntry[] = [];
+    for (const trashId of names) {
+      const m = TRASH_RE.exec(trashId);
+      if (!m?.[2]) continue;
+      try {
+        const book = migrateBook(JSON.parse(await readFile(path.join(this.trashDir, trashId, 'book.json'), 'utf8')));
+        out.push({
+          trashId,
+          id: book.id,
+          tripId: book.tripId,
+          title: book.title,
+          pageCount: book.pages.length,
+          deletedAt: stampDate(m[2]),
+        });
+      } catch (err) {
+        onInvalid?.(trashId, err);
+      }
+    }
+    return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || a.trashId.localeCompare(b.trashId));
+  }
+
+  /**
+   * Holt ein Buch aus dem Papierkorb zurück. Ist seine ID inzwischen wieder vergeben (etwa durch
+   * eine zweite Wiederherstellung desselben Buchs), bekommt es eine neue ID.
+   */
+  async restoreTrash(trashId: string): Promise<VersionedBook> {
+    const src = this.trashPath(trashId);
+    return this.lock(TRASH_LOCK, () => this.restoreTrashLocked(trashId, src));
+  }
+
+  private async restoreTrashLocked(trashId: string, src: string): Promise<VersionedBook> {
+    const original = TRASH_RE.exec(trashId)![1]!;
+    let raw: string;
+    try {
+      raw = await readFile(path.join(src, 'book.json'), 'utf8');
+    } catch {
+      throw new BookNotFoundError(trashId);
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      throw new BookSchemaError(`book.json im Papierkorb-Eintrag ${trashId} ist kein JSON`);
+    }
+    const book = migrateBook(json);
+    let id = isValidId(book.id) ? book.id : original;
+    while (await exists(path.join(this.booksDir, id))) id = createId();
+    await rename(src, path.join(this.booksDir, id));
+    if (id === book.id) return { book, etag: etagOf(raw) };
+    return this.saveVersioned({ ...book, id });
+  }
+
+  /** Entfernt einen Papierkorb-Eintrag endgültig. */
+  async purgeTrash(trashId: string): Promise<void> {
+    const dir = this.trashPath(trashId);
+    await this.lock(TRASH_LOCK, async () => {
+      if (!(await exists(dir))) throw new BookNotFoundError(trashId);
+      await rm(dir, { recursive: true, force: true });
+    });
   }
 
   /** Kopie von `book.json` nach `backups/`, behält die letzten {@link MAX_BACKUPS}. */

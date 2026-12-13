@@ -1,8 +1,17 @@
 // Start (PLAN.md 6.1): Bücher und Reisen; „Neues Buch“ führt durch Reise → Format → Optionen und
-// öffnet dann den Vorschlag des Auto-Layouts.
+// öffnet dann den Vorschlag des Auto-Layouts. Gelöschte Bücher liegen unter „Zuletzt gelöscht“
+// und lassen sich dort zurückholen oder endgültig entfernen.
 
 import { useEffect, useState, type CSSProperties } from 'react';
-import { DEFAULT_PAPER, FORMAT_IDS, getFormat, type BookSummary, type FormatId, type TripSummary } from '@tvb/core';
+import {
+  DEFAULT_PAPER,
+  FORMAT_IDS,
+  getFormat,
+  type BookSummary,
+  type FormatId,
+  type TrashEntry,
+  type TripSummary,
+} from '@tvb/core';
 import { ACCENT_PRESETS, DEFAULT_ACCENT } from '@tvb/render';
 import { api, mediaUrl } from '../api.ts';
 import { navigate, paths } from '../router.tsx';
@@ -44,6 +53,28 @@ export function StartView() {
   const [doomed, setDoomed] = useState<BookSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const trash = useLoad(api.trash, `trash-${generation}`);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [purging, setPurging] = useState<TrashEntry | null>(null);
+  const [trashBusy, setTrashBusy] = useState<string | null>(null);
+  const [trashError, setTrashError] = useState<string | null>(null);
+  const trashName = (t: TrashEntry) => t.title || tripTitle(t.tripId) || t.id;
+  const trashAction = async (t: TrashEntry, action: 'restore' | 'purge') => {
+    setTrashBusy(t.trashId);
+    setTrashError(null);
+    try {
+      if (action === 'restore') await api.restoreTrash(t.trashId);
+      else await api.purgeTrash(t.trashId);
+      setPurging(null);
+      setGeneration((g) => g + 1);
+    } catch (err) {
+      const verb = action === 'restore' ? 'wiederhergestellt' : 'gelöscht';
+      setTrashError(`„${trashName(t)}“ konnte nicht ${verb} werden: ${String(err)}`);
+      setGeneration((g) => g + 1);
+    } finally {
+      setTrashBusy(null);
+    }
+  };
   const remove = async (b: BookSummary) => {
     setDeleting(true);
     setDeleteError(null);
@@ -106,6 +137,57 @@ export function StartView() {
               ))}
           </ul>
         )}
+        {trash.state === 'ok' && trash.data.length > 0 && (
+          <section className="trash" data-testid="trash">
+            <button
+              className="sectiontitle disclosure"
+              aria-expanded={trashOpen}
+              aria-controls="trash-list"
+              onClick={() => setTrashOpen((o) => !o)}
+            >
+              <span>Zuletzt gelöscht ({trash.data.length})</span>
+              <Icon name="next" small />
+            </button>
+            {trashOpen && (
+              <ul className="list cards" id="trash-list">
+                {trash.data.map((t) => (
+                  <li key={t.trashId} className="bookrow trashrow">
+                    <span className="grow">
+                      <b>{trashName(t)}</b>
+                      <small>
+                        {t.pageCount} Seiten · gelöscht {DATE.format(new Date(t.deletedAt))}
+                      </small>
+                    </span>
+                    <button
+                      className="btn small"
+                      disabled={trashBusy !== null}
+                      onClick={() => void trashAction(t, 'restore')}
+                    >
+                      <Icon name="restore" small /> Wiederherstellen
+                    </button>
+                    <button
+                      className="iconbtn dim"
+                      aria-label="Endgültig löschen"
+                      title="Endgültig löschen"
+                      disabled={trashBusy !== null}
+                      onClick={() => {
+                        setTrashError(null);
+                        setPurging(t);
+                      }}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {trashError && !purging && (
+              <p className="warnline card" role="alert">
+                <Icon name="warn" small /> {trashError}
+              </p>
+            )}
+          </section>
+        )}
         <h2 className="sectiontitle">Reisen</h2>
         {trips.state === 'loading' && <p className="empty">Lade Reisen …</p>}
         {trips.state === 'error' && <p className="empty">Reisen konnten nicht geladen werden.</p>}
@@ -145,13 +227,35 @@ export function StartView() {
           onCancel={() => !deleting && setDoomed(null)}
           testId="book-delete"
         >
-          <b>„{bookName(doomed)}“</b> mit {doomed.pageCount} Seiten wird gelöscht. Die Reise selbst bleibt erhalten; auf
-          dem Server liegt das Buch danach im Papierkorb (<code>books/.trash/</code>).
+          <b>„{bookName(doomed)}“</b> mit {doomed.pageCount} Seiten wird gelöscht. Die Reise selbst bleibt erhalten;
+          unter „Zuletzt gelöscht“ lässt sich das Buch wiederherstellen.
           {deleteError && (
             <>
               <br />
               <span className="error" role="alert">
                 {deleteError}
+              </span>
+            </>
+          )}
+        </ConfirmSheet>
+      )}
+      {purging && (
+        <ConfirmSheet
+          title="Endgültig löschen?"
+          okLabel={trashBusy ? 'Lösche …' : 'Endgültig löschen'}
+          danger
+          busy={trashBusy !== null}
+          onOk={() => void trashAction(purging, 'purge')}
+          onCancel={() => trashBusy === null && setPurging(null)}
+          testId="trash-purge"
+        >
+          <b>„{trashName(purging)}“</b> mit {purging.pageCount} Seiten wird samt Sicherungen und Exporten entfernt. Das
+          lässt sich nicht rückgängig machen.
+          {trashError && (
+            <>
+              <br />
+              <span className="error" role="alert">
+                {trashError}
               </span>
             </>
           )}
