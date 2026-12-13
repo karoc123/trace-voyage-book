@@ -65,3 +65,7 @@ pnpm test
 ```
 
 Aufbau, Skripte und API: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+
+## Lizenz
+
+WTFPL mit AI-Disclaimer, siehe [`LICENSE`](LICENSE).
