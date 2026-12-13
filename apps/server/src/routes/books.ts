@@ -12,9 +12,10 @@ import {
   type BackupInfo,
   type Book,
   type BookSummary,
+  type LayoutContext,
 } from '@tvb/core';
 import type { BookGenerator } from '../books/generate.ts';
-import { BookNotFoundError, type BookStore } from '../books/store.ts';
+import { BookConflictError, BookNotFoundError, type BookStore, type VersionedBook } from '../books/store.ts';
 
 /** Ganze Bücher mit 150+ Seiten passen sicher hinein (Fastify-Standard wäre 1 MB). */
 const BOOK_BODY_LIMIT = 20 * 1024 * 1024;
@@ -29,9 +30,20 @@ const ASSET_TYPES: Record<string, string> = {
 };
 
 function handleError(reply: FastifyReply, err: unknown) {
+  if (err instanceof BookConflictError) {
+    return reply
+      .code(409)
+      .header('etag', err.currentEtag)
+      .send({ error: 'Das Buch wurde inzwischen anderswo geändert', code: 'conflict', etag: err.currentEtag });
+  }
   if (err instanceof BookNotFoundError) return reply.code(404).send({ error: 'Buch nicht gefunden' });
   if (err instanceof BookSchemaError) return reply.code(400).send({ error: err.message, issues: err.issues });
   throw err;
+}
+
+/** Buch mit Versionskennung im ETag-Header (der Editor speichert mit If-Match dagegen). */
+function sendVersioned(reply: FastifyReply, v: VersionedBook) {
+  return reply.header('etag', v.etag).send(v.book);
 }
 
 const EntryPatchSchema = EntryStateSchema.partial().strict();
@@ -70,7 +82,8 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
     while (await store.exists(id)) id = createId();
     // Vorschlag des Auto-Layouts (PLAN.md 5)
     const { book } = await generator.create({ ...dropUndefined(options), id, trip });
-    return reply.code(201).send(await store.save(book));
+    const saved = await store.saveVersioned(book);
+    return reply.code(201).header('etag', saved.etag).send(saved.book);
   });
 
   // „Neu generieren“: Sicherung, dann alle Anpassungen verwerfen und neu setzen (PLAN.md 5.3).
@@ -80,7 +93,8 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
       if (!loaded) return reply;
       const backup = await store.backup(loaded.book.id);
       const { book, report } = await generator.regenerate(loaded.book, loaded.trip);
-      return { book: await store.save(book), report, backup };
+      const saved = await store.saveVersioned(book);
+      return reply.header('etag', saved.etag).send({ book: saved.book, report, backup });
     } catch (err) {
       return handleError(reply, err);
     }
@@ -107,12 +121,24 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
           entries: { ...book.entries, [entryId]: { ...state, ...dropUndefined(patch.data) } },
         };
         const opts = await generator.layoutOptions(next, trip);
-        return await store.save(relayoutEntry(next, trip, entryId, opts));
+        return sendVersioned(reply, await store.saveVersioned(relayoutEntry(next, trip, entryId, opts)));
       } catch (err) {
         return handleError(reply, err);
       }
     },
   );
+
+  // Editor: alles, damit der Browser selbst setzen kann (Alternativen, Eintrag neu setzen) –
+  // dieselben Karten-Dateien und dieselbe Schriftmetrik wie hier (PLAN.md 12, Phase 4).
+  app.get<IdParams>('/api/books/:id/layout-context', async (request, reply): Promise<LayoutContext> => {
+    try {
+      const loaded = await loadWithTrip(reply, request.params.id);
+      if (!loaded) return reply;
+      return await generator.layoutContext(loaded.book, loaded.trip);
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
 
   // Editor: alternative Aufteilungen einer Bildseite (Rang 0 = bestes Layout).
   app.get<PageParams>('/api/books/:id/pages/:pageId/alternatives', async (request, reply) => {
@@ -140,7 +166,10 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
           (a) => String(a.rank) === request.params.rank,
         );
         if (!alt) return reply.code(404).send({ error: 'Alternative nicht gefunden' });
-        return await store.save(applyAlternative(loaded.book, request.params.pageId, alt));
+        return sendVersioned(
+          reply,
+          await store.saveVersioned(applyAlternative(loaded.book, request.params.pageId, alt)),
+        );
       } catch (err) {
         return handleError(reply, err);
       }
@@ -149,8 +178,8 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
 
   app.get<IdParams>('/api/books/:id', async (request, reply) => {
     try {
-      const book = await store.get(request.params.id);
-      return book ?? reply.code(404).send({ error: 'Buch nicht gefunden' });
+      const v = await store.read(request.params.id);
+      return v ? sendVersioned(reply, v) : reply.code(404).send({ error: 'Buch nicht gefunden' });
     } catch (err) {
       return handleError(reply, err);
     }
@@ -161,7 +190,15 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
       if (!(await store.exists(request.params.id))) return reply.code(404).send({ error: 'Buch nicht gefunden' });
       const body = request.body as Partial<Book> | undefined;
       if (body?.id !== request.params.id) return reply.code(400).send({ error: 'id im Dokument passt nicht zur URL' });
-      return await store.save(body as Book);
+      // Editor-Autosave: mit If-Match nur auf der Fassung, die der Client kennt (sonst 409).
+      // Ohne If-Match gilt „letzter Stand gewinnt“ (PLAN.md 1), z. B. für „meine Fassung behalten“.
+      const ifMatch = request.headers['if-match'];
+      const saved = await store.saveVersioned(body as Book, typeof ifMatch === 'string' ? ifMatch : undefined);
+      // `Prefer: return=minimal`: nur die neue Version, nicht das ganze Buch zurückschicken.
+      if (String(request.headers.prefer ?? '').includes('return=minimal')) {
+        return reply.code(204).header('etag', saved.etag).send();
+      }
+      return sendVersioned(reply, saved);
     } catch (err) {
       return handleError(reply, err);
     }
@@ -210,7 +247,7 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
   app.post<{ Params: { id: string; file: string } }>('/api/books/:id/backups/:file/restore', async (request, reply) => {
     try {
       if (!(await store.exists(request.params.id))) return reply.code(404).send({ error: 'Buch nicht gefunden' });
-      return await store.restore(request.params.id, request.params.file);
+      return sendVersioned(reply, await store.restore(request.params.id, request.params.file));
     } catch (err) {
       return handleError(reply, err);
     }

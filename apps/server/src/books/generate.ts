@@ -17,6 +17,7 @@ import {
   type AutoBookAssets,
   type AutoBookReport,
   type Book,
+  type LayoutContext,
   type LayoutOptions,
   type TextMeasure,
   type TripDetail,
@@ -28,7 +29,7 @@ import { locatorSvg, overviewMapSpread } from '../maps/mapSvg.ts';
 import { loadNaturalEarth, type GeoLayers } from '../maps/naturalEarth.ts';
 import type { ImageService } from '../media/images.ts';
 import { enrichTrip } from '../routes/trips.ts';
-import { figtreeMeasure } from '../text/fontMetrics.ts';
+import { figtreeFontSet, figtreeMeasure } from '../text/fontMetrics.ts';
 import type { BookStore } from './store.ts';
 
 export const LOCATOR_MM = 24;
@@ -142,6 +143,14 @@ export class BookGenerator {
   async layoutOptions(book: Book, trip: TripDetail, refreshMaps = false): Promise<LayoutOptions> {
     const assets = refreshMaps ? await this.mapAssets(book, trip) : await existingAssets(this.deps.store.assetsDir(book.id), trip);
     return { assets, measure: await this.measure() };
+  }
+
+  /** Für den Editor: vorhandene Karten und Schriftmetrik (Layout im Browser, PLAN.md 12). */
+  async layoutContext(book: Book, trip: TripDetail): Promise<LayoutContext> {
+    return {
+      assets: await existingAssets(this.deps.store.assetsDir(book.id), trip),
+      fonts: await figtreeFontSet(this.deps.log),
+    };
   }
 
   /** Neues Buch mit Vorschlag. */

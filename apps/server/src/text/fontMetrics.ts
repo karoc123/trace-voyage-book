@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { estimateMeasure, metricMeasure, type FontMetrics, type TextMeasure } from '@tvb/core';
+import { estimateMeasure, metricMeasure, type FontMetrics, type FontSet, type TextMeasure } from '@tvb/core';
 
 /** Tabellen einer WOFF-1.0-Datei (entpackt). */
 export function woffTables(data: Buffer): Map<string, Buffer> {
@@ -109,26 +109,32 @@ function fontDir(): string {
   return path.join(renderSrc, '../node_modules/@fontsource/figtree/files');
 }
 
-let cached: Promise<TextMeasure> | undefined;
+let fontSet: Promise<FontSet | null> | undefined;
 
 /**
- * Textmessung mit den echten Figtree-Breiten (Brottext 400, fett 700, kursiv 400 italic).
- * Fehlen die Dateien, fällt sie auf die Zeichenschätzung zurück.
+ * Figtree-Zeichenbreiten (Brottext 400, fett 700, kursiv 400 italic). Geht auch als JSON an den
+ * Editor, damit Browser und Server mit derselben Messung setzen. `null`, wenn die Dateien fehlen.
  */
-export function figtreeMeasure(log?: (msg: string) => void): Promise<TextMeasure> {
-  cached ??= (async () => {
+export function figtreeFontSet(log?: (msg: string) => void): Promise<FontSet | null> {
+  fontSet ??= (async () => {
     try {
       const dir = fontDir();
       const load = async (name: string) => woffMetrics(await readFile(path.join(dir, `figtree-latin-${name}.woff`)));
-      return metricMeasure({
+      return {
         regular: await load('400-normal'),
         bold: await load('700-normal'),
         italic: await load('400-italic'),
-      });
+      };
     } catch (err) {
       log?.(`Schriftmetrik nicht lesbar, Schätzung statt Messung: ${err instanceof Error ? err.message : String(err)}`);
-      return estimateMeasure;
+      return null;
     }
   })();
-  return cached;
+  return fontSet;
+}
+
+/** Textmessung mit den echten Figtree-Breiten; fehlen die Dateien, die Zeichenschätzung. */
+export async function figtreeMeasure(log?: (msg: string) => void): Promise<TextMeasure> {
+  const fonts = await figtreeFontSet(log);
+  return fonts ? metricMeasure(fonts) : estimateMeasure;
 }

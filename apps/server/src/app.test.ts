@@ -1,7 +1,17 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { BookSchema, TripDetailSchema, TripSummarySchema } from '@tvb/core';
+import {
+  BookSchema,
+  layoutOptionsFromContext,
+  pageAlternatives,
+  relayoutEntry,
+  TripDetailSchema,
+  TripSummarySchema,
+  type Book,
+  type LayoutContext,
+  type TripDetail,
+} from '@tvb/core';
 import { generateFixture, type GenerateResult } from '@tvb/fixtures';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -240,9 +250,50 @@ describe('API gegen synthetisches Data-Repo', () => {
     expect(alts.statusCode).toBe(200);
     const list = alts.json() as { rank: number }[];
     expect(list.length).toBeGreaterThan(1);
+    // Der Browser setzt mit dem Layout-Kontext genauso wie der Server
+    const ctxRes = await app.inject({ method: 'GET', url: `/api/books/${book.id}/layout-context` });
+    expect(ctxRes.statusCode).toBe(200);
+    const layoutCtx = JSON.parse(ctxRes.body) as LayoutContext;
+    expect(layoutCtx.fonts?.regular.unitsPerEm).toBeGreaterThan(0);
+    const tripDetail = (await app.inject({ method: 'GET', url: `/api/trips/${fixture.tripId}` })).json() as TripDetail;
+    const local = pageAlternatives(without, tripDetail, photo.id, layoutOptionsFromContext(layoutCtx));
+    expect(JSON.parse(JSON.stringify(local))).toEqual(list);
+    const localRelayout = relayoutEntry(
+      { ...without, entries: { ...without.entries, [entryId]: { ...without.entries[entryId]!, included: true } } },
+      tripDetail,
+      entryId,
+      layoutOptionsFromContext(layoutCtx),
+    );
+    expect(localRelayout.pages.some((p) => p.entryId === entryId)).toBe(true);
+
     const applied = await app.inject({ method: 'POST', url: `/api/books/${book.id}/pages/${photo.id}/alternatives/1` });
     expect(applied.statusCode).toBe(200);
     expect(BookSchema.parse(applied.json()).pages.find((p) => p.id === photo.id)!.manual).toBe(true);
+
+    // Autosave mit Konfliktschutz: If-Match auf der bekannten Fassung, sonst 409
+    const current = await app.inject({ method: 'GET', url: `/api/books/${book.id}` });
+    const etag = String(current.headers.etag);
+    expect(etag).toMatch(/^"[0-9a-f]+"$/);
+    const currentBook = current.json() as Book;
+    const ok = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      headers: { 'if-match': etag, prefer: 'return=minimal' },
+      payload: { ...currentBook, title: 'Gerät A' },
+    });
+    expect(ok.statusCode).toBe(204);
+    expect(ok.headers.etag).not.toBe(etag);
+    const stale = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      headers: { 'if-match': etag },
+      payload: { ...currentBook, title: 'Gerät B' },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ code: 'conflict', etag: ok.headers.etag });
+    expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}` })).json()).toMatchObject({
+      title: 'Gerät A',
+    });
 
     // Neu generieren: Sicherung, alle Anpassungen weg
     const regen = await app.inject({ method: 'POST', url: `/api/books/${book.id}/regenerate` });

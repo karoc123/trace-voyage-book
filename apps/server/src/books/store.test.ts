@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BookSchemaError, createBook, type Book } from '@tvb/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BookNotFoundError, BookStore, MAX_BACKUPS } from './store.ts';
+import { BookConflictError, BookNotFoundError, BookStore, MAX_BACKUPS } from './store.ts';
 
 let tmp: string;
 let clock: number;
@@ -82,7 +82,7 @@ describe('BookStore', () => {
     clock += 1000;
     await store.save({ ...book('abc123def456'), title: 'Neu' });
     const restored = await store.restore('abc123def456', file);
-    expect(restored.title).toBe('Alt');
+    expect(restored.book.title).toBe('Alt');
     expect((await store.get('abc123def456'))?.title).toBe('Alt');
     expect(await store.listBackups('abc123def456')).toHaveLength(2);
     await expect(store.restore('abc123def456', '../book.json')).rejects.toBeInstanceOf(BookNotFoundError);
@@ -103,5 +103,30 @@ describe('BookStore', () => {
     for (const bad of ['../book.json', '.versteckt', 'a/b.svg', 'a..svg', '', 'x'.repeat(200)]) {
       expect(store.assetPath('abc123def456', bad), bad).toBeNull();
     }
+  });
+
+  it('speichert mit If-Match nur auf der erwarteten Fassung (Konfliktschutz des Editors)', async () => {
+    const first = await store.saveVersioned(book('abc123def456', 'Eins'));
+    expect((await store.read('abc123def456'))?.etag).toBe(first.etag);
+    const second = await store.saveVersioned({ ...first.book, title: 'Zwei' }, first.etag);
+    expect(second.etag).not.toBe(first.etag);
+    // Ein zweites Gerät arbeitet noch auf der ersten Fassung
+    const stale = store.saveVersioned({ ...first.book, title: 'Drei' }, first.etag);
+    await expect(stale).rejects.toBeInstanceOf(BookConflictError);
+    await expect(stale).rejects.toMatchObject({ currentEtag: second.etag });
+    expect((await store.get('abc123def456'))?.title).toBe('Zwei');
+    // Ohne If-Match gilt „letzter Stand gewinnt“
+    await store.saveVersioned({ ...first.book, title: 'Vier' });
+    expect((await store.get('abc123def456'))?.title).toBe('Vier');
+  });
+
+  it('lässt von zwei gleichzeitigen bedingten Speicherungen nur eine durch', async () => {
+    const first = await store.saveVersioned(book('abc123def456'));
+    const results = await Promise.allSettled([
+      store.saveVersioned({ ...first.book, title: 'A' }, first.etag),
+      store.saveVersioned({ ...first.book, title: 'B' }, first.etag),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
 });

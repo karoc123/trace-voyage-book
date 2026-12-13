@@ -7,6 +7,7 @@
 // Geschrieben wird immer das ganze Dokument, atomar (temporäre Datei + rename). Gelöschte Bücher
 // werden nach `books/.trash/` verschoben statt endgültig entfernt.
 
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isValidId, migrateBook, type BackupInfo, type Book, type BookSummary } from '@tvb/core';
@@ -20,6 +21,24 @@ export class BookNotFoundError extends Error {
     this.name = 'BookNotFoundError';
   }
 }
+
+/** Das gespeicherte Buch passt nicht mehr zur Fassung, auf der der Client aufgebaut hat. */
+export class BookConflictError extends Error {
+  constructor(
+    id: string,
+    readonly currentEtag: string,
+  ) {
+    super(`Buch ${id} wurde inzwischen anderswo geändert`);
+    this.name = 'BookConflictError';
+  }
+}
+
+/** Versionskennung eines gespeicherten Buchs: Hash des Dateiinhalts (als HTTP-ETag). */
+export function etagOf(raw: string): string {
+  return `"${createHash('sha1').update(raw).digest('hex').slice(0, 24)}"`;
+}
+
+export type VersionedBook = { book: Book; etag: string };
 
 function backupName(date: Date): string {
   return `book-${date.toISOString().replace(/[:.]/g, '-')}.json`;
@@ -43,6 +62,9 @@ async function exists(p: string): Promise<boolean> {
 }
 
 export class BookStore {
+  /** Schreibvorgänge je Buch nacheinander (Prüfen und Schreiben bei If-Match ohne Wettlauf). */
+  private readonly locks = new Map<string, Promise<unknown>>();
+
   constructor(
     readonly booksDir: string,
     private readonly now: () => Date = () => new Date(),
@@ -102,15 +124,34 @@ export class BookStore {
 
   /** Liest und migriert ein Buch. `null`, wenn es nicht existiert. */
   async get(id: string): Promise<Book | null> {
+    return (await this.read(id))?.book ?? null;
+  }
+
+  /** Wie {@link get}, dazu die Versionskennung des Dateiinhalts. */
+  async read(id: string): Promise<VersionedBook | null> {
+    const raw = await this.readRaw(id);
+    return raw === null ? null : { book: migrateBook(JSON.parse(raw)), etag: etagOf(raw) };
+  }
+
+  private async readRaw(id: string): Promise<string | null> {
     if (!isValidId(id)) return null;
-    let raw: string;
     try {
-      raw = await readFile(this.bookFile(id), 'utf8');
+      return await readFile(this.bookFile(id), 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw err;
     }
-    return migrateBook(JSON.parse(raw));
+  }
+
+  private lock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(id) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const settled = run.catch(() => undefined);
+    this.locks.set(id, settled);
+    void settled.then(() => {
+      if (this.locks.get(id) === settled) this.locks.delete(id);
+    });
+    return run;
   }
 
   async exists(id: string): Promise<boolean> {
@@ -119,18 +160,35 @@ export class BookStore {
 
   /** Speichert das ganze Dokument (letzter Stand gewinnt). Validiert vorher. */
   async save(book: Book): Promise<Book> {
+    return (await this.saveVersioned(book)).book;
+  }
+
+  /**
+   * Speichert und liefert die neue Versionskennung. Mit `ifMatch` nur, wenn die Datei noch diese
+   * Version hat (sonst {@link BookConflictError}); ohne gilt weiter „letzter Stand gewinnt“.
+   */
+  async saveVersioned(book: Book, ifMatch?: string): Promise<VersionedBook> {
     const valid = migrateBook(book);
-    const file = this.bookFile(valid.id);
-    await mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      await writeFile(tmp, JSON.stringify(valid, null, 2) + '\n');
-      await rename(tmp, file);
-    } catch (err) {
-      await rm(tmp, { force: true });
-      throw err;
-    }
-    return valid;
+    return this.lock(valid.id, async () => {
+      if (ifMatch !== undefined) {
+        const raw = await this.readRaw(valid.id);
+        if (raw === null) throw new BookNotFoundError(valid.id);
+        const current = etagOf(raw);
+        if (current !== ifMatch) throw new BookConflictError(valid.id, current);
+      }
+      const file = this.bookFile(valid.id);
+      await mkdir(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      const json = JSON.stringify(valid, null, 2) + '\n';
+      try {
+        await writeFile(tmp, json);
+        await rename(tmp, file);
+      } catch (err) {
+        await rm(tmp, { force: true });
+        throw err;
+      }
+      return { book: valid, etag: etagOf(json) };
+    });
   }
 
   /** Verschiebt das Buch nach `.trash/` (wiederherstellbar von Hand). */
@@ -181,7 +239,7 @@ export class BookStore {
   }
 
   /** Stellt eine Sicherung wieder her; der aktuelle Stand wird vorher selbst gesichert. */
-  async restore(id: string, file: string): Promise<Book> {
+  async restore(id: string, file: string): Promise<VersionedBook> {
     if (!BACKUP_RE.test(file)) throw new BookNotFoundError(`${id}/${file}`);
     let raw: string;
     try {
@@ -192,6 +250,6 @@ export class BookStore {
     const book = migrateBook(JSON.parse(raw));
     if (book.id !== id) throw new Error('Sicherung gehört zu einem anderen Buch');
     await this.backup(id);
-    return this.save(book);
+    return this.saveVersioned(book);
   }
 }

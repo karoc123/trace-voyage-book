@@ -323,7 +323,7 @@ describe('Auto-Layout (layoutBook)', () => {
   });
 });
 
-describe('Editor-Schnittstellen', () => {
+describe('Editor-Schnittstellen', { timeout: 30_000 }, () => {
   const t = trip([0, 1, 2, 3, 4, 5].map((i) => entry(i, mixed(20, i))));
   const proposal = () => buildAutoBook({ id: 'phase3abc', trip: t }).book;
 

@@ -29,7 +29,15 @@ import { contentBoxMm, getLayout, type RectMm, type Side } from './layouts.ts';
 import { coverDpi, cropLoss, rankMosaics, type MosaicResult } from './mosaic.ts';
 import { tripMediaKey } from './placements.ts';
 import { markdownToBlocks, type TextBlock } from './text.ts';
-import { BODY_TEXT, columnHeightMm, estimateMeasure, lineHeightMm, type TextMeasure } from './textMeasure.ts';
+import {
+  BODY_TEXT,
+  columnHeightMm,
+  estimateMeasure,
+  lineHeightMm,
+  metricMeasure,
+  type FontSet,
+  type TextMeasure,
+} from './textMeasure.ts';
 import { blockLength, splitTextParts } from './textParts.ts';
 import type { MediaItem, TripDetail, TripEntry } from './trip.ts';
 
@@ -49,6 +57,16 @@ export type LayoutOptions = {
   /** Texthöhe (PLAN.md 5); Standard: Zeichenzahl-Schätzung. */
   measure?: TextMeasure;
 };
+
+/**
+ * Was der Editor im Browser braucht, um genauso zu setzen wie der Server (PLAN.md 12, Phase 4):
+ * vorhandene Karten-Dateien und die Zeichenbreiten der Buchschrift (`null` = Schätzung).
+ */
+export type LayoutContext = { assets: AutoBookAssets; fonts: FontSet | null };
+
+export function layoutOptionsFromContext(ctx: LayoutContext): LayoutOptions {
+  return { assets: ctx.assets, measure: ctx.fonts ? metricMeasure(ctx.fonts) : estimateMeasure };
+}
 
 export type AutoBookInput = LayoutOptions & {
   id: string;
