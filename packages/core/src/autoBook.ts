@@ -14,8 +14,8 @@
 //      Eine Rucksack-DP verteilt die Seiten auf die Einträge (minimale Summe der Seitenkosten), je
 //      Eintrag teilt eine DP die Bildfolge in zusammenhängende Gruppen. Je Seite liefert die
 //      Mosaik-Engine eine Rangliste (Platz 1 wird gesetzt, der Rest sind Alternativen im Editor).
-//   5. Abwechslung und Doppelseite: gleiche Aufteilung wie Vor- oder Nachbarseite kostet extra;
-//      liegt links schon ein Bild am Bund, lässt die rechte Seite einen Steg zum Bund frei.
+//   5. Abwechslung: gleiche Aufteilung wie Vor- oder Nachbarseite kostet extra. Randabfallende
+//      Bilder laufen auf beiden Seiten einer Doppelseite bis in den Bund (wie im Bildband).
 //   6. Auffüllen: fehlende Seiten werden bevorzugt eine Bildseite „Momente“ aus Hauptbildern,
 //      sonst Leerseiten.
 //
@@ -102,9 +102,6 @@ const GUTTER_MM = 2;
 const TEXT_GAP_MM = 4;
 /** Unter dieser Höhe bekommt der Tagesauftakt kein Mosaik mehr. */
 const MIN_OPENER_MOSAIC_MM = 72;
-/** Freier Steg am Bund (ab Beschnittkante), wenn die Gegenseite schon randabfallend am Bund ist. */
-const GUTTER_INSET_MM = 12;
-const SPREAD_PENALTY = 0.3;
 /**
  * Kosten einer Füllseite. Hoch genug, dass kleine Bücher Bilder lieber großzügiger setzen als
  * Leerseiten zu erzeugen, aber niedriger als ein kompakter Eintrag mit einem Bild je Seite.
@@ -244,12 +241,11 @@ function planOpener(ctx: Ctx, blocks: TextBlock[]): OpenerPlan {
 type GroupKind = 'opener' | 'photo';
 
 /** Fläche (Koordinaten einer rechten Seite, Bund links bei x = 0). */
-function areaFor(ctx: Ctx, kind: GroupKind, mosaicTop: number | null, gutterInset = false): RectMm | null {
+function areaFor(ctx: Ctx, kind: GroupKind, mosaicTop: number | null): RectMm | null {
   const { page } = ctx;
-  const x = gutterInset ? ctx.format.bleedMm + GUTTER_INSET_MM : 0;
-  if (kind === 'photo') return { x, y: 0, w: page.w - x, h: page.h };
+  if (kind === 'photo') return { x: 0, y: 0, w: page.w, h: page.h };
   if (mosaicTop === null) return null;
-  return { x, y: mosaicTop, w: page.w - x, h: page.h - mosaicTop };
+  return { x: 0, y: mosaicTop, w: page.w, h: page.h - mosaicTop };
 }
 
 /** Einzelbild mit Rand (ohne Beschnitt) im Satzspiegel, wenn randabfallend zu viel verloren ginge. */
@@ -511,15 +507,6 @@ export function mirrorPage(page: Page, pageW: number): Page {
   return { ...page, frames };
 }
 
-/** Liegt ein Rahmen der Seite am Bund (randabfallend zur Innenseite)? */
-function bleedsToGutter(page: Page | undefined, side: Side, pageW: number): boolean {
-  if (!page?.frames || page.layoutId === 'auto-map') return page?.layoutId === 'auto-map';
-  return Object.entries(page.frames).some(([id, f]) => {
-    if (page.slots[id]?.type !== 'image') return false;
-    return side === 'right' ? f.x <= 0.01 : f.x + f.w >= pageW - 0.01;
-  });
-}
-
 type Builder = {
   pages: Page[];
   /** Signaturen der Mosaike je Seite (für Abwechslung). */
@@ -533,7 +520,7 @@ function newPage(b: Builder, p: Omit<Page, 'id' | 'manual'>, signature?: string)
 
 /**
  * Wählt die Aufteilung einer Gruppe für die Seite an Position `index`: Abwechslung zu den beiden
- * Vorseiten, Steg am Bund, wenn die linke Gegenseite schon randabfallend am Bund ist.
+ * Vorseiten. Randabfallende Bilder laufen auf beiden Seiten bis in den Bund.
  */
 function placeGroup(
   ctx: Ctx,
@@ -545,14 +532,8 @@ function placeGroup(
 ): GroupLayout | null {
   if (images.length === 0) return null;
   const index = b.pages.length;
-  const side = pageSide(index);
   const avoid = [b.signatures[index - 1], b.signatures[index - 2]].filter((s): s is string => !!s);
-  const full = rankGroup(ctx, kind, images, areaFor(ctx, kind, mosaicTop)!, weight, avoid)[0]!;
-  if (side === 'right' && !full.inset && bleedsToGutter(b.pages[index - 1], 'left', ctx.page.w)) {
-    const inset = rankGroup(ctx, kind, images, areaFor(ctx, kind, mosaicTop, true)!, weight, avoid)[0]!;
-    if (inset.score < full.score + SPREAD_PENALTY) return inset;
-  }
-  return full;
+  return rankGroup(ctx, kind, images, areaFor(ctx, kind, mosaicTop)!, weight, avoid)[0]!;
 }
 
 function imagesToSlots(ctx: Ctx, images: Img[], layout: GroupLayout, side: Side) {
@@ -1131,16 +1112,15 @@ export function pageAlternatives(
   if (images.length === 0 || images.some((i) => !i)) return [];
   const imgs = images as Img[];
   const weight = (page.entryId && book.entries[page.entryId]?.weight) || 'normal';
-  // Fläche aus den bisherigen Rahmen ableiten (randabfallend, mit Steg am Bund, unter dem Text)
+  // Fläche aus den bisherigen Rahmen ableiten (randabfallend bzw. unter dem Text). Ältere Bücher
+  // mit Steg am Bund bekommen so wieder randabfallende Alternativen.
   const current = ids
     .map((id) => page.frames?.[id])
     .filter((f): f is Frame => !!f)
     .map((f) => mirrorRect(f, ctx.page.w, side));
-  const minX = Math.min(...current.map((f) => f.x));
   const minY = Math.min(...current.map((f) => f.y));
   const kind: GroupKind = page.layoutId === 'auto-day' ? 'opener' : 'photo';
-  const inset = minX > 0.01 && minX < ctx.format.bleedMm + GUTTER_INSET_MM + 1 && !(imgs.length === 1 && minY > 0.01);
-  const area = kind === 'opener' ? areaFor(ctx, 'opener', minY, inset)! : areaFor(ctx, 'photo', null, inset)!;
+  const area = kind === 'opener' ? areaFor(ctx, 'opener', minY)! : areaFor(ctx, 'photo', null)!;
   const limit = opts.limit ?? 6;
   return rankGroup(ctx, kind, imgs, area, weight, [], limit).map((g, rank) => {
     const frames: Record<string, Frame> = {};

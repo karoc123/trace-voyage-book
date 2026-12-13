@@ -166,8 +166,10 @@ export type CoverPlan = {
     band: RectMm;
     /** Bereich für Titel, Untertitel und Reisende (im Band, zentriert). */
     titleBox: RectMm;
-    /** Rahmen der Bilder im Bildstreifen (gleich viele wie `thumbs`). */
+    /** Rahmen der Bilder im Bildstreifen (gleich viele wie `thumbs`): quadratisch, gleich groß, bis zur Beschnittkante. */
     strip: RectMm[];
+    /** Beschnitt/Einschlag rechts neben dem Bildstreifen: Fortsetzung des Bands als Hintergrund. */
+    stripWrap?: RectMm;
   };
   title: string;
   subtitle: string;
@@ -420,17 +422,17 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
   const gap = COVER_STRIP_GAP_MM * k;
   const strip: RectMm[] = [];
   let bandY = g.bandTop;
+  let stripWrap: RectMm | undefined;
   if (thumbs.length > 0) {
+    // Alle Bilder quadratisch und gleich groß, bündig mit der Beschnittkante der Vorderseite.
+    // Rechts davon (Beschnitt bzw. Einschlag) läuft das Band als Hintergrund hoch, kein Bild.
     const n = thumbs.length;
     const tw = (g.panel.w - gap * (n - 1)) / n;
-    const th = Math.min(tw * 1.08, 26 * k);
     const y = g.bandTop + gap;
-    thumbs.forEach((_, i) => {
-      const x = g.front.x + i * (tw + gap);
-      // letztes Bild läuft in den äußeren Beschnitt
-      strip.push({ x, y, w: i === n - 1 ? tw + g.bleed : tw, h: th });
-    });
-    bandY = y + th + gap;
+    thumbs.forEach((_, i) => strip.push({ x: g.front.x + i * (tw + gap), y, w: tw, h: tw }));
+    bandY = y + tw + gap;
+    const trim = g.front.x + g.panel.w;
+    if (g.sheet.w > trim) stripWrap = { x: trim, y: g.bandTop, w: g.sheet.w - trim, h: bandY - g.bandTop };
   }
   const band: RectMm = { x: g.front.x, y: bandY, w: g.sheet.w - g.front.x, h: g.sheet.h - bandY };
   const padX = 15 * k;
@@ -464,6 +466,7 @@ export function resolveCover(book: Book, trip: TripDetail): CoverPlan {
       band,
       titleBox,
       strip,
+      ...(stripWrap ? { stripWrap } : {}),
     },
     title: book.title,
     subtitle: book.subtitle,

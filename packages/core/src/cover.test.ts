@@ -135,6 +135,26 @@ describe('Cover-Vorschlag', () => {
     expect(plan.back.text).toBe('Zehn Tage über die Pässe. Mit Zelt, Fähre und viel Regen. Am Ende das Meer.');
   });
 
+  it('setzt den Bildstreifen aus gleich großen Quadraten bis zur Beschnittkante, den Einschlag füllt das Band', () => {
+    const plan = resolveCover(book(), trip);
+    const g = plan.geometry;
+    const strip = plan.front.strip;
+    expect(strip.length).toBeGreaterThan(1);
+    for (const f of strip) {
+      expect(f.w).toBeCloseTo(f.h, 6);
+      expect(f.w).toBeCloseTo(strip[0]!.w, 6);
+      expect(f.y).toBeCloseTo(strip[0]!.y, 6);
+    }
+    expect(strip[0]!.x).toBeCloseTo(g.front.x, 6);
+    const last = strip.at(-1)!;
+    expect(last.x + last.w).toBeCloseTo(g.front.x + g.panel.w, 6);
+    const wrap = plan.front.stripWrap!;
+    expect(wrap.x).toBeCloseTo(g.front.x + g.panel.w, 6);
+    expect(wrap.x + wrap.w).toBeCloseTo(g.sheet.w, 6);
+    expect(wrap.y).toBeCloseTo(g.bandTop, 6);
+    expect(wrap.y + wrap.h).toBeCloseTo(plan.front.band.y, 6);
+  });
+
   it('zeigt den Rückentext erst ab der Mindestbreite', () => {
     const b = book();
     const wide = { ...b, cover: { ...b.cover, dims: { totalWmm: 460, totalHmm: 241, spineMm: 14, bleedMm: 18 } } };

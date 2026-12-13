@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ import { DataRepoReader } from '../data/reader.ts';
 import { ImageService } from '../media/images.ts';
 import { runCoverExport, runExport } from '../routes/export.ts';
 import { enrichTrip } from '../routes/trips.ts';
+import { hasPdftoppm, pdfEdges } from './edgeCheck.ts';
 import { launchBrowser } from './exporter.ts';
 import { JobQueue } from './jobs.ts';
 import { PdfMerger } from './merge.ts';
@@ -48,6 +49,57 @@ describe('PdfMerger', () => {
     expect(check.issues).toEqual([]);
     expect(check.ok).toBe(true);
   });
+});
+
+// Chromium rastet Elementkanten auf ganze CSS-Pixel (211 mm → 797 px = 597,75 pt) und die Seite
+// auf 598,08 pt; ohne Ausgleich bleibt rechts und unten ein weißer Haarstrich im Beschnitt.
+describe('PdfMerger mit Chromium', () => {
+  let browser: Browser | null = null;
+  let dir = '';
+
+  beforeAll(async () => {
+    if (!(await hasPdftoppm())) return;
+    try {
+      browser = await launchBrowser();
+    } catch {
+      browser = null;
+    }
+    dir = await mkdtemp(path.join(os.tmpdir(), 'tvb-bleed-'));
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  const sheets = [
+    { name: 'Quadrat', wMm: 211, hMm: 211, bleedMm: 3 },
+    { name: 'Bildband', wMm: 306, hMm: 300, bleedMm: 3 },
+    { name: 'Umschlag', wMm: 455.3, hMm: 241, bleedMm: 18 },
+  ];
+  for (const sheet of sheets) {
+    it(`füllt den ganzen Bogen ohne weißen Rand (${sheet.name})`, async (ctx) => {
+      if (!browser) return ctx.skip();
+      const page = await browser.newPage();
+      const size = `${sheet.wMm}mm ${sheet.hMm}mm`;
+      // randabfallend: Seitenfläche und ein Bild-Rahmen bis an alle Kanten, wie im Buch
+      await page.setContent(
+        `<style>@page{size:${size};margin:0}html,body{margin:0}` +
+          `section{position:relative;overflow:hidden;width:${sheet.wMm}mm;height:${sheet.hMm}mm;background:#1b2a33;break-after:page}` +
+          `div{position:absolute;left:0;top:0;width:${sheet.wMm}mm;height:${sheet.hMm}mm;background:#c33}</style>` +
+          `<section><div></div></section><section></section>`,
+      );
+      const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      await page.close();
+      const merger = await PdfMerger.create(quadrat, { title: 'Test', author: 'Test' }, sheet);
+      expect(await merger.append(pdf)).toBe(2);
+      const file = path.join(dir, `${sheet.name}.pdf`);
+      await writeFile(file, await merger.save());
+      for (const edges of await pdfEdges(file, { dpi: 300 })) {
+        expect(edges.whiteMm, `Seite ${edges.page}`).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+      }
+    });
+  }
 });
 
 describe('checkPdf', () => {
@@ -181,6 +233,11 @@ describe('Export Ende-zu-Ende', () => {
       const passed = check.images.jpegMd5.filter((h) => originals.has(h));
       expect(passed.length).toBeGreaterThan(30);
       expect(existsSync(path.join(config.booksDir, 'durchstich40', 'exports', 'kontaktbogen.png'))).toBe(true);
+      if (await hasPdftoppm()) {
+        // kein weißer Haarstrich am Seitenrand (Rundung von Chromium ausgeglichen)
+        const edges = await pdfEdges(path.join(config.booksDir, 'durchstich40', 'exports', 'innenteil.pdf'));
+        expect(edges.filter((e) => e.hairlines.length > 0)).toEqual([]);
+      }
 
       // Umschlag: ohne Maße gesperrt, mit Maßen ein Bogen in exakt dieser Größe
       await expect(runCoverExport({ store, baseUrl: () => internalBaseUrl(app) }, 'durchstich40')).rejects.toThrow(
@@ -199,6 +256,10 @@ describe('Export Ende-zu-Ende', () => {
       expect(cover.check.fonts.every((f) => f.embedded)).toBe(true);
       expect(cover.check.titleImage.dpi).toBeGreaterThan(0);
       expect(existsSync(path.join(config.booksDir, 'durchstich40', 'exports', 'cover.pruefung.json'))).toBe(true);
+      if (await hasPdftoppm()) {
+        const [edges] = await pdfEdges(path.join(config.booksDir, 'durchstich40', 'exports', 'cover.pdf'));
+        expect(edges!.whiteMm).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+      }
     } finally {
       await app.close();
     }

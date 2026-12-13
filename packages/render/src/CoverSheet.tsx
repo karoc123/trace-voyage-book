@@ -1,4 +1,4 @@
-// Umschlag als ein Bogen in echten Millimetern (Mockup 01, Phase 6): Rückseite + Rücken + Vorderseite
+// Umschlag als ein Bogen in echten Millimetern (Phase 6): Rückseite + Rücken + Vorderseite
 // mit Beschnitt bzw. Einschlag rundum. Dieselbe Komponente zeichnet Editor-Vorschau und Druck.
 //
 // Aufbau vorn (Phase 7, nach dem Vorbild kommerzieller Fotobücher): Titelbild oben, darunter ein
@@ -66,10 +66,10 @@ function CoverImage({
  * Band unter dem Bildstreifen: dasselbe Foto, an der Unterkante des Titelbilds gespiegelt, verwischt
  * und abgedunkelt (Derivat vom Server). So setzt das Band die Farben des Fotos fort.
  */
-function BlurBand({ book, plan, ctx }: { book: Book; plan: CoverPlan; ctx: RenderContext }) {
-  const { media, frame, crop, band } = plan.front;
+function BlurBand({ book, plan, ctx, rect }: { book: Book; plan: CoverPlan; ctx: RenderContext; rect: RectMm }) {
+  const { media, frame, crop } = plan.front;
   const item = media ? ctx.media.get(media) : undefined;
-  if (!media || !item) return <div className="tvb-cover-fill deep" style={rectStyle(band)} />;
+  if (!media || !item) return <div className="tvb-cover-fill deep" style={rectStyle(rect)} />;
   const focal = book.media[media]?.focal ?? item.focal;
   const fit = fitImage({ frame, image: item, focal, zoom: crop.zoom, offset: crop.offset });
   // Spiegelachse: Unterkante des Titelbilds. Das gespiegelte Bild beginnt dort, wo das Original
@@ -77,14 +77,14 @@ function BlurBand({ book, plan, ctx }: { book: Book; plan: CoverPlan; ctx: Rende
   const axis = frame.y + frame.h;
   const top = 2 * axis - (frame.y + fit.y + fit.h);
   return (
-    <div className="tvb-slot" style={rectStyle(band)} data-cover-band="">
+    <div className="tvb-slot" style={rectStyle(rect)} data-cover-band="">
       <img
         className="tvb-img"
         src={ctx.imageUrl(media, { displayWidthMm: fit.w, overlay: 'blur-band' })}
         alt=""
         style={{
-          left: mm(frame.x + fit.x - band.x),
-          top: mm(top - band.y),
+          left: mm(frame.x + fit.x - rect.x),
+          top: mm(top - rect.y),
           width: mm(fit.w),
           height: mm(fit.h),
         }}
@@ -111,7 +111,7 @@ function titleSize(title: string, widthMm: number, k: number): { pt: number; wra
 export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheetProps) {
   const g = plan.geometry;
   const accent = book.theme.accent;
-  // Maße des Mockups gelten für 205 mm Deckelbreite; größere Formate skalieren mit.
+  // Maße gelten für 205 mm Deckelbreite; größere Formate skalieren mit.
   const k = g.panel.w / 205;
   const frontCol = plan.front.titleBox;
   const backCol = plan.back.column;
@@ -127,7 +127,7 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
 
   return (
     <section className="tvb-cover" style={style} lang="de" data-mode={mode}>
-      {/* Band, Rücken, Akzentlinie */}
+      {/* Band hinten und Rücken */}
       <div
         className="tvb-cover-fill deep"
         style={rectStyle({ x: 0, y: backBand, w: g.spine.x, h: g.sheet.h - backBand })}
@@ -159,7 +159,9 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
 
       {/* Vorderseite: Titelbild, Band (verwischte Fortsetzung), Bildstreifen */}
       <CoverImage book={book} ctx={ctx} media={plan.front.media} frame={plan.front.frame} crop={plan.front.crop} />
-      <BlurBand book={book} plan={plan} ctx={ctx} />
+      <BlurBand book={book} plan={plan} ctx={ctx} rect={plan.front.band} />
+      {/* Beschnitt/Einschlag neben dem Bildstreifen: Band läuft als Hintergrund hoch */}
+      {plan.front.stripWrap && <BlurBand book={book} plan={plan} ctx={ctx} rect={plan.front.stripWrap} />}
       {plan.thumbs.map((key, i) => (
         <CoverImage
           key={key}
@@ -170,14 +172,6 @@ export function CoverSheet({ book, plan, mode, ctx, mapUrl, guides }: CoverSheet
           className="tvb-cover-thumb"
         />
       ))}
-
-      {/* Akzentlinie hinten (Rückseite und Rücken) */}
-      {backBand > 0 && (
-        <div
-          className="tvb-cover-fill"
-          style={{ ...rectStyle({ x: 0, y: g.bandTop, w: g.front.x, h: 1.4 * k }), background: accent }}
-        />
-      )}
 
       {/* Rücken */}
       {plan.spine.show && (

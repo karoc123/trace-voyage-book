@@ -290,19 +290,20 @@ describe('Auto-Layout (layoutBook)', () => {
     expect(book.pages.filter((p) => p.layoutId === 'auto-moments')).toHaveLength(1);
   });
 
-  it('lässt am Bund einen Steg, wenn links schon ein Bild randabfallend am Bund liegt', () => {
+  it('lässt am Bund keinen weißen Steg: Bildseiten laufen auf beiden Seiten bis in den Bund', () => {
     const t = trip([entry(0, mixed(20)), entry(1, mixed(14, 1))]);
     const { book } = buildAutoBook({ id: 'phase3abc', trip: t });
-    let both = 0;
-    for (let i = 1; i + 1 < book.pages.length; i += 2) {
-      const left = book.pages[i]!;
-      const right = book.pages[i + 1]!;
-      if (pageSide(i) !== 'left' || left.kind !== 'entry' || right.kind !== 'entry') continue;
-      const l = imageFrames(left).some(([, f]) => f.x + f.w >= size.w - 0.01);
-      const r = imageFrames(right).some(([, f]) => f.x <= 0.01);
-      if (l && r) both++;
-    }
-    expect(both).toBeLessThanOrEqual(1);
+    let checked = 0;
+    book.pages.forEach((page, i) => {
+      const frames = imageFrames(page);
+      if (page.layoutId !== 'auto-photos' || frames.length === 0) return;
+      // Abstand der Bilder zum Bund (in Koordinaten der jeweiligen Seite)
+      const gap = Math.min(...frames.map(([, f]) => (pageSide(i) === 'right' ? f.x : size.w - f.x - f.w)));
+      // entweder randabfallend am Bund oder ein Einzelbild mit Rand rundum (Satzspiegel)
+      expect(gap <= 0.01 || (frames.length === 1 && gap > 15), `Seite ${i + 1}: ${gap} mm`).toBe(true);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(4);
   });
 
   it('setzt eine Reisende-Seite nur mit Profilbildern', () => {
