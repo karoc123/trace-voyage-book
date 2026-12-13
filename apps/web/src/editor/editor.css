@@ -1269,6 +1269,12 @@ a.btn {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.list.cards li.bookrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
 .rowlink {
   display: flex;
   align-items: center;
@@ -1766,5 +1772,8 @@ button,
   background: var(--ui-bg);
 }
 .menu [role='menuitem'].danger {
+  color: #b3261e;
+}
+.sheet-ui.confirm .error {
   color: #b3261e;
 }

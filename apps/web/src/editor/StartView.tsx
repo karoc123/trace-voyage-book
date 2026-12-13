@@ -7,7 +7,7 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT } from '@tvb/render';
 import { api, mediaUrl } from '../api.ts';
 import { navigate, paths } from '../router.tsx';
 import { Icon } from './icons.tsx';
-import { AppBar } from './Shell.tsx';
+import { AppBar, ConfirmSheet } from './Shell.tsx';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ok'; data: T };
 
@@ -36,9 +36,27 @@ const dateRange = (a?: string, b?: string) => {
 const accentStyle = { '--tvb-accent': DEFAULT_ACCENT } as CSSProperties;
 
 export function StartView() {
-  const books = useLoad(api.books, 'books');
+  const [generation, setGeneration] = useState(0);
+  const books = useLoad(api.books, `books-${generation}`);
   const trips = useLoad(api.trips, 'trips');
   const tripTitle = (id: string) => (trips.state === 'ok' ? trips.data.find((t) => t.id === id)?.title : undefined);
+  const bookName = (b: BookSummary) => b.title || tripTitle(b.tripId) || b.id;
+  const [doomed, setDoomed] = useState<BookSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const remove = async (b: BookSummary) => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteBook(b.id);
+      setDoomed(null);
+      setGeneration((g) => g + 1);
+    } catch (err) {
+      setDeleteError(`„${bookName(b)}“ konnte nicht gelöscht werden: ${String(err)}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
   return (
     <div className="app" style={accentStyle}>
       <AppBar title="TraceVoyage Book" subtitle="Fotobücher aus deinen Reisen" />
@@ -54,7 +72,7 @@ export function StartView() {
             {[...books.data]
               .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
               .map((b: BookSummary) => (
-                <li key={b.id}>
+                <li key={b.id} className="bookrow">
                   <a
                     className="rowlink"
                     href={paths.book(b.id)}
@@ -65,13 +83,25 @@ export function StartView() {
                   >
                     <Icon name="book" />
                     <span className="grow">
-                      <b>{b.title || tripTitle(b.tripId) || b.id}</b>
+                      <b>{bookName(b)}</b>
                       <small>
                         {b.pageCount} Seiten · {getFormat(b.formatId).label} · {DATE.format(new Date(b.updatedAt))}
                       </small>
                     </span>
                     <Icon name="next" small />
                   </a>
+                  <button
+                    className="iconbtn dim"
+                    aria-label={`„${bookName(b)}“ löschen`}
+                    title="Löschen"
+                    data-testid="book-delete"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDoomed(b);
+                    }}
+                  >
+                    <Icon name="trash" />
+                  </button>
                 </li>
               ))}
           </ul>
@@ -105,6 +135,28 @@ export function StartView() {
           </ul>
         )}
       </div>
+      {doomed && (
+        <ConfirmSheet
+          title="Buch löschen?"
+          okLabel={deleting ? 'Lösche …' : 'Löschen'}
+          danger
+          busy={deleting}
+          onOk={() => void remove(doomed)}
+          onCancel={() => !deleting && setDoomed(null)}
+          testId="book-delete"
+        >
+          <b>„{bookName(doomed)}“</b> mit {doomed.pageCount} Seiten wird gelöscht. Die Reise selbst bleibt erhalten; auf
+          dem Server liegt das Buch danach im Papierkorb (<code>books/.trash/</code>).
+          {deleteError && (
+            <>
+              <br />
+              <span className="error" role="alert">
+                {deleteError}
+              </span>
+            </>
+          )}
+        </ConfirmSheet>
+      )}
     </div>
   );
 }

@@ -92,11 +92,11 @@ describe('Editor am Handy', () => {
     try {
       // Start
       await page.goto(`${base}/`);
-      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().waitFor();
+      await page.getByTestId('start').getByRole('button', { name: 'Buch', exact: true }).first().waitFor();
       await shot(page, '01-start');
 
       // Buch anlegen
-      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('start').getByRole('button', { name: 'Buch', exact: true }).first().tap();
       await page.getByTestId('new-book').waitFor();
       await shot(page, '02-neues-buch');
       await page.getByTestId('create-book').tap();
@@ -266,7 +266,7 @@ describe('Editor am Handy', () => {
     const bb = (name: string) => shot(page, `bildband-${name}`);
     try {
       await page.goto(`${base}/`);
-      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('start').getByRole('button', { name: 'Buch', exact: true }).first().tap();
       await page.getByTestId('new-book').waitFor();
       await page.getByRole('button', { name: /Bildband/ }).tap();
       await expect.poll(() => page.getByRole('button', { name: /Bildband/ }).getAttribute('aria-pressed')).toBe('true');
@@ -401,7 +401,7 @@ describe('Editor am Handy', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     try {
       await page.goto(`${base}/`);
-      await page.getByTestId('start').getByRole('button', { name: 'Buch' }).first().tap();
+      await page.getByTestId('start').getByRole('button', { name: 'Buch', exact: true }).first().tap();
       await page.getByTestId('create-book').tap();
       await page.getByTestId('overview').waitFor();
       await page.locator('.pagebtn').nth(3).tap();
@@ -510,6 +510,49 @@ describe('Editor am Handy', () => {
       await page.getByTestId('overview').waitFor();
       await expect.poll(() => page.locator('.pagebtn [data-testid="manual-badge"]').count()).toBeGreaterThan(0);
       await shot(page, '26-uebersicht-angepasst');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
+  it('löscht einen Entwurf von der Startseite (Rückfrage, Abbrechen, Löschen)', async (ctx) => {
+    if (!browser || !app) return ctx.skip();
+    const trips = (await app.inject({ url: '/api/trips' })).json<{ id: string }[]>();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/books',
+      payload: { tripId: trips[0]!.id, formatId: 'epubli-quadrat-205', title: 'Wegwerf-Entwurf' },
+    });
+    expect(created.statusCode).toBe(201);
+    const id = created.json<{ id: string }>().id;
+
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.goto(`${base}/`);
+      const row = page.getByTestId('start').locator('li.bookrow', { hasText: 'Wegwerf-Entwurf' });
+      await row.waitFor();
+      const del = row.getByTestId('book-delete');
+      const box = await del.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(32);
+
+      // Abbrechen ändert nichts.
+      await del.tap();
+      const confirm = page.getByTestId('book-delete-confirm');
+      await confirm.waitFor();
+      await shot(page, '30-buch-loeschen');
+      await confirm.getByRole('button', { name: 'Abbrechen' }).tap();
+      await expect.poll(() => confirm.count()).toBe(0);
+      expect((await app.inject({ url: `/api/books/${id}` })).statusCode).toBe(200);
+
+      // Löschen entfernt das Buch aus der Liste und vom Server (Papierkorb).
+      await del.tap();
+      await page.getByTestId('book-delete-ok').tap();
+      await expect.poll(() => row.count()).toBe(0);
+      expect((await app.inject({ url: `/api/books/${id}` })).statusCode).toBe(404);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

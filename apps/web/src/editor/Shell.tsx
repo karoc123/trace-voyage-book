@@ -276,20 +276,60 @@ export function RelayoutConfirm() {
   const pending = useEditor((s) => s.pending);
   const confirm = useEditor((s) => s.confirmPending);
   const cancel = useEditor((s) => s.cancelPending);
+  if (!pending) return null;
+  const n = pending.manualPages;
+  return (
+    <ConfirmSheet
+      title="Eintrag neu setzen?"
+      okLabel="Neu setzen"
+      onOk={() => confirm()}
+      onCancel={cancel}
+      testId="relayout"
+    >
+      <b>
+        {n === 1
+          ? '1 von dir angepasste Seite dieses Eintrags wird neu gesetzt.'
+          : `${n} von dir angepasste Seiten dieses Eintrags werden neu gesetzt.`}
+      </b>{' '}
+      Bildwahl, Layouts und Ausschnitte gehen dabei verloren.
+    </ConfirmSheet>
+  );
+}
+
+/**
+ * Rückfrage als Bottom-Sheet (Abbrechen hat den Fokus, Escape und Tippen daneben brechen ab).
+ * `testId` ergibt `<testId>-confirm` (Scrim) und `<testId>-ok` (Bestätigen).
+ */
+export function ConfirmSheet({
+  title,
+  children,
+  okLabel,
+  danger = false,
+  busy = false,
+  onOk,
+  onCancel,
+  testId,
+}: {
+  title: string;
+  children: ReactNode;
+  okLabel: string;
+  danger?: boolean;
+  busy?: boolean;
+  onOk: () => void;
+  onCancel: () => void;
+  testId: string;
+}) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!pending) return;
     const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
     return () => back?.focus();
-  }, [pending]);
-  if (!pending) return null;
-  const n = pending.manualPages;
+  }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      cancel();
+      onCancel();
     } else if (e.key === 'Tab') {
       // Fokus bleibt in der Rückfrage.
       e.preventDefault();
@@ -297,33 +337,34 @@ export function RelayoutConfirm() {
     }
   };
   return (
-    <div className="scrim" onClick={cancel} data-testid="relayout-confirm">
+    <div className="scrim" onClick={onCancel} data-testid={`${testId}-confirm`}>
       <section
         className="sheet-ui confirm"
         role="alertdialog"
         aria-modal="true"
-        aria-labelledby="relayout-title"
-        aria-describedby="relayout-text"
+        aria-labelledby={`${testId}-title`}
+        aria-describedby={`${testId}-text`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKey}
       >
         <div className="handle" />
         <div className="sheet-body">
-          <h2 id="relayout-title">Eintrag neu setzen?</h2>
-          <p id="relayout-text" className="hint">
-            <b>
-              {n === 1
-                ? '1 von dir angepasste Seite dieses Eintrags wird neu gesetzt.'
-                : `${n} von dir angepasste Seiten dieses Eintrags werden neu gesetzt.`}
-            </b>{' '}
-            Bildwahl, Layouts und Ausschnitte gehen dabei verloren.
+          <h2 id={`${testId}-title`}>{title}</h2>
+          <p id={`${testId}-text`} className="hint">
+            {children}
           </p>
           <div className="actions">
-            <button ref={cancelRef} className="btn ghost" onClick={cancel}>
+            <button ref={cancelRef} className="btn ghost" onClick={onCancel}>
               Abbrechen
             </button>
-            <button ref={okRef} className="btn primary" onClick={() => confirm()} data-testid="relayout-ok">
-              Neu setzen
+            <button
+              ref={okRef}
+              className={danger ? 'btn primary danger' : 'btn primary'}
+              disabled={busy}
+              onClick={onOk}
+              data-testid={`${testId}-ok`}
+            >
+              {okLabel}
             </button>
           </div>
         </div>
