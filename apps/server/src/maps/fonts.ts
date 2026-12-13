@@ -1,9 +1,9 @@
 // Figtree als Daten-URL für SVG-Karten (ein SVG in `<img>` lädt keine fremden Schriftdateien).
-// Die Dateien kommen aus @fontsource/figtree (SIL Open Font License), das @tvb/render ohnehin nutzt.
+// Die Dateien kommen aus @fontsource/figtree (SIL Open Font License), direkte Abhängigkeit des Servers.
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { figtreeFilesDir } from '../text/figtreeDir.ts';
 
 const FACES = [
   { weight: 600, style: 'normal' },
@@ -14,8 +14,7 @@ const FACES = [
 
 /** `@font-face`-Regeln mit eingebetteten Schriften; leer, wenn die Dateien fehlen. */
 export async function embeddedFontCss(): Promise<string> {
-  const renderSrc = path.dirname(fileURLToPath(import.meta.resolve('@tvb/render/tokens')));
-  const dir = path.join(renderSrc, '../node_modules/@fontsource/figtree/files');
+  const dir = figtreeFilesDir();
   const rules: string[] = [];
   for (const f of FACES) {
     try {

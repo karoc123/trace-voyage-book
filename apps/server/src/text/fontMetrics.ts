@@ -1,13 +1,13 @@
 // Schriftmetrik für die Textmessung des Auto-Layouts (PLAN.md 5: `measure()` wird injiziert).
 //
 // Liest Zeichenbreiten direkt aus den WOFF-Dateien von @fontsource/figtree (SIL Open Font
-// License, ohnehin Abhängigkeit von @tvb/render): WOFF 1.0 = sfnt-Tabellen, einzeln mit zlib
+// License, direkte Abhängigkeit des Servers): WOFF 1.0 = sfnt-Tabellen, einzeln mit zlib
 // komprimiert. Gebraucht werden nur `head` (unitsPerEm), `hhea` (Anzahl Breiten), `hmtx`
 // (Breiten) und `cmap` (Zeichen → Glyphe, Formate 4 und 12). Keine neue Abhängigkeit.
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { figtreeFilesDir } from './figtreeDir.ts';
 import { inflateSync } from 'node:zlib';
 import { estimateMeasure, metricMeasure, type FontMetrics, type FontSet, type TextMeasure } from '@tvb/core';
 
@@ -105,8 +105,7 @@ export function woffMetrics(data: Buffer): FontMetrics {
 }
 
 function fontDir(): string {
-  const renderSrc = path.dirname(fileURLToPath(import.meta.resolve('@tvb/render/tokens')));
-  return path.join(renderSrc, '../node_modules/@fontsource/figtree/files');
+  return figtreeFilesDir();
 }
 
 let fontSet: Promise<FontSet | null> | undefined;
