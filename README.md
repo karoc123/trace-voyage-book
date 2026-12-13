@@ -45,19 +45,19 @@ pnpm dev               # Server (Port 8080, tsx watch) + Vite-Dev-Server mit /ap
 Ohne gesetzte Variablen nutzt der Server `fixtures/data` als Data-Repo, `books/` für Bücher und
 `.cache/` als Cache (siehe `.env.example`).
 
-| Befehl               | Zweck                                                            |
-| -------------------- | ---------------------------------------------------------------- |
-| `pnpm lint`          | ESLint (0 Warnungen) und Prettier-Prüfung                        |
-| `pnpm format`        | Prettier schreibt                                                |
-| `pnpm typecheck`     | `tsc` (strict) in allen Paketen                                  |
-| `pnpm test`          | vitest (alle Pakete)                                             |
-| `pnpm build`         | SPA (`apps/web/dist`) und Server-Bundle (`apps/server/dist`)     |
-| `pnpm start`         | gebauten Server starten                                          |
-| `pnpm fixtures`      | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)        |
-| `pnpm demo-book`     | Demo-Buch `durchstich40` anlegen (`[tripId] [bookId]`)           |
-| `pnpm auto-book`     | Auto-Layout-Buch anlegen (`<tripId> [bookId] [--no-map]`)        |
-| `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`) |
-| `pnpm contact-sheet` | nur Kontaktbogen `books/<bookId>/exports/kontaktbogen.png`       |
+| Befehl               | Zweck                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm lint`          | ESLint (0 Warnungen) und Prettier-Prüfung                                                     |
+| `pnpm format`        | Prettier schreibt                                                                             |
+| `pnpm typecheck`     | `tsc` (strict) in allen Paketen                                                               |
+| `pnpm test`          | vitest (alle Pakete)                                                                          |
+| `pnpm build`         | SPA (`apps/web/dist`) und Server-Bundle (`apps/server/dist`)                                  |
+| `pnpm start`         | gebauten Server starten                                                                       |
+| `pnpm fixtures`      | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)                                     |
+| `pnpm demo-book`     | Demo-Buch `durchstich40` anlegen (`[tripId] [bookId]`)                                        |
+| `pnpm auto-book`     | Auto-Layout-Buch anlegen (`<tripId> [bookId] [--no-map] [--chapters=country\|week] [--flat]`) |
+| `pnpm export`        | Innenteil-PDF und Kontaktbogen (`<bookId> [--no-contact-sheet]`)                              |
+| `pnpm contact-sheet` | nur Kontaktbogen `books/<bookId>/exports/kontaktbogen.png`                                    |
 
 `export` und `contact-sheet` brauchen einen Build der SPA (`pnpm build`) und Chromium:
 `pnpm --filter @tvb/server exec playwright install chromium` (landet im Nutzer-Cache). Sie starten
@@ -86,6 +86,9 @@ aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives
 | `GET /api/books/:id/pages/:pageId/alternatives`        | Rangliste alternativer Mosaike einer Bildseite                      |
 | `POST /api/books/:id/pages/:pageId/alternatives/:rank` | Alternative übernehmen (Seite wird `manual`)                        |
 | `GET /api/books/:id/assets/:file`                      | Buch-Assets (Karten-SVG, Profilbilder)                              |
+| `POST /api/books/:id/assets?traveler=`                 | Profilbild hochladen (JPEG/PNG/WebP, ≤ 15 MB), liefert `{ file }`   |
+| `POST /api/books/:id/maps`                             | Karten für `{ options }` neu zeichnen, liefert den Layout-Kontext   |
+| `GET /api/flags/:code`                                 | Landesflagge (ISO-3166-1 alpha-2) aus flag-icons                    |
 | `GET/PUT/DELETE /api/books/:id`                        | ganzes `book.json`; DELETE verschiebt nach `.trash/`                |
 | `GET /api/books/:id/layout-context`                    | Layout-Optionen (Assets, Textmaße) für Neusatz im Browser           |
 | `GET/POST /api/books/:id/backups`                      | Sicherungen listen / anlegen (die letzten zehn)                     |

@@ -12,7 +12,8 @@ import {
   type TripDetail,
 } from '@tvb/core';
 import { BookPage, type RenderContext } from '@tvb/render';
-import { api } from '../api.ts';
+import { api, flagUrl } from '../api.ts';
+import { useEditor } from './useEditor.ts';
 
 /** CSS-Pixel je mm bei `transform: none`. */
 export const CSS_PX_PER_MM = 96 / 25.4;
@@ -43,6 +44,8 @@ export function useScreenContext(
   // Stufen statt exakter Werte, damit sich die URLs beim Größenwechsel selten ändern.
   const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
   const density = pxPerMm * dpr;
+  // Neu gezeichnete Karten behalten ihren Namen – der Zähler umgeht den Bild-Cache.
+  const version = useEditor((s) => s.assetVersion);
   return useMemo<RenderContext>(
     () => ({
       trip,
@@ -53,9 +56,10 @@ export function useScreenContext(
         return `${mediaPath(trip.id, key)}?${q.toString()}`;
       },
       emojiUrl: (emoji) => `/api/emoji/${emojiToHex(emoji)}.png`,
-      assetUrl: (file) => api.assetUrl(bookId, file),
+      assetUrl: (file) => (version ? `${api.assetUrl(bookId, file)}?v=${version}` : api.assetUrl(bookId, file)),
+      flagUrl,
     }),
-    [bookId, trip, media, density],
+    [bookId, trip, media, density, version],
   );
 }
 

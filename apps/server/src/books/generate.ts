@@ -6,11 +6,13 @@
 // Ortsmarken je Eintrag (SVG aus Natural Earth, siehe maps/) sowie Profilbilder der Reisenden,
 // falls das Data-Repo sie unter trips/<tripId>/travelers/<name>.{jpg,jpeg,png} mitbringt.
 
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   AUTO_ACCENT,
+  chapterCandidates,
   createBook,
+  entryImages,
   getFormat,
   layoutBook,
   regenerateBook,
@@ -25,8 +27,10 @@ import {
 import type { DataRepoReader } from '../data/reader.ts';
 import { isImageName, isSafeSegment } from '../data/reader.ts';
 import { embeddedFontCss } from '../maps/fonts.ts';
-import { locatorSvg, overviewMapSpread } from '../maps/mapSvg.ts';
+import sharp from 'sharp';
+import { CHAPTER_MAP_MM, chapterMapSvg, locatorSvg, overviewMapSpread, type ReliefFn } from '../maps/mapSvg.ts';
 import { loadNaturalEarth, type GeoLayers } from '../maps/naturalEarth.ts';
+import { ensureRelief, reliefImage } from '../maps/relief.ts';
 import type { ImageService } from '../media/images.ts';
 import { enrichTrip } from '../routes/trips.ts';
 import { figtreeFontSet, figtreeMeasure } from '../text/fontMetrics.ts';
@@ -60,6 +64,7 @@ export type GeneratorDeps = {
 
 export class BookGenerator {
   private layers: Promise<GeoLayers | null> | undefined;
+  private reliefFile: Promise<string | null> | undefined;
 
   constructor(private readonly deps: GeneratorDeps) {}
 
@@ -84,9 +89,58 @@ export class BookGenerator {
     return this.layers;
   }
 
-  /** Karten und Ortsmarken für ein Buch nach books/<id>/assets/ schreiben. */
+  /** Natural-Earth-Schummerung (einmal je Prozess gesucht/geladen); `null` = ohne Relief. */
+  private relief(): Promise<ReliefFn | null> {
+    this.reliefFile ??= ensureRelief(this.deps.cacheDir, {
+      offline: !this.deps.mapDownload,
+      ...(this.deps.log ? { log: this.deps.log } : {}),
+    }).then((file) => {
+      if (!file) this.reliefFile = undefined;
+      return file;
+    });
+    return this.reliefFile.then((file) =>
+      file ? (box, w, h, tones) => reliefImage(file, box, w, h, tones) : null,
+    );
+  }
+
+  /** Runde Fotomarken: Hauptbild je Eintrag als kleines, quadratisches JPEG (Daten-URL). */
+  private async pinPhotos(book: Book, trip: TripDetail): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const entry of trip.entries) {
+      if (!(book.entries[entry.id]?.included ?? true) || !entry.location) continue;
+      const img = entryImages(book, entry).find((i) => i.hero);
+      if (!img) continue;
+      const d = await this.deps.images.derivative(trip.id, `entries/${entry.id}/media/${img.name}`, { width: 640 });
+      if (!d) continue;
+      try {
+        const { data, info } = await sharp(await readFile(d.file))
+          .rotate()
+          .flatten({ background: '#ffffff' })
+          .toBuffer({ resolveWithObject: true });
+        const side = Math.min(info.width, info.height);
+        const left = Math.round(Math.min(info.width - side, Math.max(0, img.focal.x * info.width - side / 2)));
+        const top = Math.round(Math.min(info.height - side, Math.max(0, img.focal.y * info.height - side / 2)));
+        const jpeg = await sharp(data)
+          .extract({ left, top, width: side, height: side })
+          .resize(260, 260)
+          .removeAlpha()
+          .jpeg({ quality: 84 })
+          .toBuffer();
+        out[entry.id] = `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+      } catch (err) {
+        this.deps.log?.(`Fotomarke ${entry.id} übersprungen: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Karten, Ortsmarken und Kapitelkarten für ein Buch nach books/<id>/assets/ schreiben (nach
+   * den aktuellen Optionen: Stil, Fotomarken, Kapitelmodus).
+   */
   async mapAssets(book: Book, trip: TripDetail): Promise<AutoBookAssets> {
-    if (!book.options.overviewMap && !book.options.entryLocator) return {};
+    const o = book.options;
+    if (!o.overviewMap && !o.entryLocator && o.chapters === 'none') return {};
     const layers = await this.naturalEarth();
     if (!layers) return {};
     const format = getFormat(book.formatId);
@@ -94,16 +148,38 @@ export class BookGenerator {
     await mkdir(dir, { recursive: true });
     const assets: AutoBookAssets = {};
     const accent = book.theme.accent;
-    const spread = overviewMapSpread(trip, layers, {
+    const relief = o.mapStyle === 'relief' ? await this.relief() : null;
+    const spread = await overviewMapSpread(trip, layers, {
       trimMm: format.trimMm,
       bleedMm: format.bleedMm,
       safeMm: format.safeMm,
       accent,
       fontCss: await embeddedFontCss(),
+      relief,
+      photos: o.mapPhotos ? await this.pinPhotos(book, trip) : undefined,
     });
     await writeFile(path.join(dir, 'karte-links.svg'), spread.left);
     await writeFile(path.join(dir, 'karte-rechts.svg'), spread.right);
     assets.map = { left: 'karte-links.svg', right: 'karte-rechts.svg' };
+    // Kapitelkarten (alle Kapitel des Modus, auch solche ohne eingeschlossene Einträge). Karten
+    // des anderen Modus bleiben liegen (eigene Schlüssel `land-…`/`woche-…`), damit Rückgängig
+    // im Editor sie noch findet.
+    if (o.chapters !== 'none') {
+      assets.chapters = {};
+      const chapters = chapterCandidates(trip, o.chapters);
+      for (const [i, c] of chapters.entries()) {
+        const svg = await chapterMapSvg(trip, c, chapters[i - 1], i === chapters.length - 1, layers, {
+          wMm: CHAPTER_MAP_MM.w,
+          hMm: CHAPTER_MAP_MM.h,
+          accent,
+          relief,
+        });
+        if (!svg) continue;
+        const file = `kapitel-${c.key}.svg`;
+        await writeFile(path.join(dir, file), svg);
+        assets.chapters[c.key] = file;
+      }
+    }
     assets.locators = {};
     for (const [i, entry] of trip.entries.entries()) {
       const svg = locatorSvg(trip, entry.id, layers, { sizeMm: LOCATOR_MM, accent });
@@ -175,6 +251,8 @@ export class BookGenerator {
     });
     const avatars = await this.avatars(id, trip.id, trip.travelers);
     book.travelers = book.travelers.map((t) => (avatars[t.name] ? { ...t, avatarAsset: avatars[t.name] } : t));
+    // Reisende-Seite im Vorschlag nur mit Profilbild (im Editor auch ohne, dann mit Initialen)
+    book.options.travelersPage = book.travelers.some((t) => !!t.avatarAsset);
     return layoutBook(book, trip, await this.layoutOptions(book, trip, true));
   }
 
@@ -205,5 +283,11 @@ export async function existingAssets(dir: string, trip: TripDetail): Promise<Aut
     if (files.has(file)) locators[entry.id] = file;
   }
   assets.locators = locators;
+  const chapters: Record<string, string> = {};
+  for (const f of files) {
+    const m = /^kapitel-(.+)\.svg$/.exec(f);
+    if (m) chapters[m[1]!] = f;
+  }
+  if (Object.keys(chapters).length) assets.chapters = chapters;
   return assets;
 }

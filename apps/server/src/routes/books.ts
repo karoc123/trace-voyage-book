@@ -1,8 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   applyAlternative,
+  BookOptionsSchema,
   BookSchemaError,
   createId,
   CreateBookRequestSchema,
@@ -16,6 +17,7 @@ import {
 } from '@tvb/core';
 import type { BookGenerator } from '../books/generate.ts';
 import { BookConflictError, BookNotFoundError, type BookStore, type VersionedBook } from '../books/store.ts';
+import { prepareAvatar, UPLOAD_MAX_BYTES, UPLOAD_TYPES, UploadError } from '../books/upload.ts';
 
 /** Ganze Bücher mit 150+ Seiten passen sicher hinein (Fastify-Standard wäre 1 MB). */
 const BOOK_BODY_LIMIT = 20 * 1024 * 1024;
@@ -52,6 +54,10 @@ type PageParams = { Params: { id: string; pageId: string } };
 
 export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStore; generator: BookGenerator }) {
   const { store, generator } = deps;
+  // Bild-Uploads kommen als roher Body (kein Multipart, keine weitere Abhängigkeit).
+  app.addContentTypeParser([...UPLOAD_TYPES], { parseAs: 'buffer', bodyLimit: UPLOAD_MAX_BYTES }, (_req, body, done) =>
+    done(null, body),
+  );
 
   /** Buch und zugehöriger Trip (mit Bildmaßen) oder eine 404-Antwort. */
   async function loadWithTrip(reply: FastifyReply, id: string) {
@@ -222,6 +228,50 @@ export function registerBookRoutes(app: FastifyInstance, deps: { store: BookStor
       const data = await readFile(file).catch(() => null);
       if (!data) return reply.code(404).send({ error: 'Datei nicht gefunden' });
       return reply.type(type).header('cache-control', 'no-cache').send(data);
+    } catch (err) {
+      return handleError(reply, err);
+    }
+  });
+
+  // Profilbild einer reisenden Person hochladen (Body: JPEG/PNG/WebP, `?traveler=<Name>`). Speichert
+  // ein geprüftes, neu kodiertes JPEG unter assets/ und liefert den Dateinamen; das Buch selbst
+  // ändert der Editor (rückgängig machbar) über `travelers[].avatarAsset`.
+  app.post<{ Params: { id: string }; Querystring: { traveler?: string } }>(
+    '/api/books/:id/assets',
+    { bodyLimit: UPLOAD_MAX_BYTES },
+    async (request, reply) => {
+      try {
+        if (!(await store.exists(request.params.id))) return reply.code(404).send({ error: 'Buch nicht gefunden' });
+        const traveler = String(request.query.traveler ?? '').trim();
+        if (!traveler || traveler.length > 80) return reply.code(400).send({ error: 'Name der Person fehlt' });
+        if (!Buffer.isBuffer(request.body)) return reply.code(415).send({ error: 'Nur JPEG, PNG oder WebP' });
+        const { file, jpeg } = await prepareAvatar(request.body, request.headers['content-type'], traveler);
+        const target = store.assetPath(request.params.id, file);
+        if (!target) return reply.code(400).send({ error: 'Ungültiger Dateiname' });
+        await mkdir(store.assetsDir(request.params.id), { recursive: true });
+        await writeFile(target, jpeg);
+        return reply.code(201).send({ file });
+      } catch (err) {
+        if (err instanceof UploadError) return reply.code(err.status).send({ error: err.message });
+        return handleError(reply, err);
+      }
+    },
+  );
+
+  // Karten neu erzeugen (Übersicht, Kapitelkarten, Ortsmarken) für die übergebenen oder die
+  // gespeicherten Optionen; liefert den Layout-Kontext. Das Buch selbst bleibt unverändert – der
+  // Editor setzt danach im Browser neu (`applyBookOptions`).
+  app.post<IdParams>('/api/books/:id/maps', async (request, reply): Promise<LayoutContext> => {
+    try {
+      const body = BookOptionsSchema.partial().safeParse(
+        (request.body as { options?: unknown } | undefined)?.options ?? {},
+      );
+      if (!body.success) return reply.code(400).send({ error: 'Ungültige Optionen', issues: body.error.issues });
+      const loaded = await loadWithTrip(reply, request.params.id);
+      if (!loaded) return reply;
+      const book: Book = { ...loaded.book, options: { ...loaded.book.options, ...dropUndefined(body.data) } };
+      await generator.mapAssets(book, loaded.trip);
+      return await generator.layoutContext(book, loaded.trip);
     } catch (err) {
       return handleError(reply, err);
     }

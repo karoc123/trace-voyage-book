@@ -6,6 +6,7 @@
 //   /books/:id/export              Export
 //   /books/:id/cover               Cover (Phase 6, Platzhalter)
 //   /books/:id/backups             Sicherungen und „Neu generieren“
+//   /books/:id/options             Buchoptionen (Karten, Kapitel, Zahlen, Reisende)
 //   /trips/:id                     Reise ansehen (Phase 1)
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
@@ -18,7 +19,8 @@ export type Route =
   | { name: 'page'; bookId: string; pageId: string }
   | { name: 'export'; bookId: string }
   | { name: 'cover'; bookId: string }
-  | { name: 'backups'; bookId: string };
+  | { name: 'backups'; bookId: string }
+  | { name: 'options'; bookId: string };
 
 const decode = (s: string) => {
   try {
@@ -37,7 +39,8 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (a === 'books' && b) {
     if (parts.length === 2) return { name: 'book', bookId: b };
     if (c === 'pages' && d && parts.length === 4) return { name: 'page', bookId: b, pageId: d };
-    if (parts.length === 3 && (c === 'export' || c === 'cover' || c === 'backups')) return { name: c, bookId: b };
+    if (parts.length === 3 && (c === 'export' || c === 'cover' || c === 'backups' || c === 'options'))
+      return { name: c, bookId: b };
   }
   return { name: 'home' };
 }
@@ -51,6 +54,7 @@ export const paths = {
   exportView: (id: string) => `/books/${encodeURIComponent(id)}/export`,
   cover: (id: string) => `/books/${encodeURIComponent(id)}/cover`,
   backups: (id: string) => `/books/${encodeURIComponent(id)}/backups`,
+  options: (id: string) => `/books/${encodeURIComponent(id)}/options`,
 };
 
 const current = () => parseRoute(window.location.pathname, window.location.search);

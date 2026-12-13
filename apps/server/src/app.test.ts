@@ -305,6 +305,62 @@ describe('API gegen synthetisches Data-Repo', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
   }, 60_000);
 
+  it('nimmt Profilbilder an, erzeugt Karten auf Anfrage und liefert Flaggen', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: fixture.tripId } });
+    const book = BookSchema.parse(created.json());
+    const png = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#4a7a5c' } })
+      .png()
+      .toBuffer();
+    const up = await app.inject({
+      method: 'POST',
+      url: `/api/books/${book.id}/assets?traveler=${encodeURIComponent('Erika Muster')}`,
+      headers: { 'content-type': 'image/png' },
+      payload: png,
+    });
+    expect(up.statusCode).toBe(201);
+    const { file } = up.json() as { file: string };
+    expect(file).toMatch(/^reisende-erika-muster-[0-9a-f]{8}\.jpg$/);
+    const got = await app.inject({ method: 'GET', url: `/api/books/${book.id}/assets/${file}` });
+    expect(got.statusCode).toBe(200);
+    expect(got.headers['content-type']).toBe('image/jpeg');
+
+    const bad = (headers: Record<string, string>, payload: Buffer | string, query = '?traveler=A') =>
+      app.inject({ method: 'POST', url: `/api/books/${book.id}/assets${query}`, headers, payload });
+    expect((await bad({ 'content-type': 'image/svg+xml' }, '<svg/>')).statusCode).toBe(415);
+    expect((await bad({ 'content-type': 'image/png' }, Buffer.from('kein Bild'))).statusCode).toBe(400);
+    expect((await bad({ 'content-type': 'image/png' }, png, '')).statusCode).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/books/fehlt/assets?traveler=A',
+          headers: { 'content-type': 'image/png' },
+          payload: png,
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    // Karten: ohne Natural Earth im Cache leer, aber gültiger Layout-Kontext
+    const maps = await app.inject({
+      method: 'POST',
+      url: `/api/books/${book.id}/maps`,
+      payload: { options: { chapters: 'country', mapStyle: 'flat' } },
+    });
+    expect(maps.statusCode).toBe(200);
+    expect(maps.json()).toHaveProperty('assets');
+    const badMaps = await app.inject({
+      method: 'POST',
+      url: `/api/books/${book.id}/maps`,
+      payload: { options: { chapters: 'jahr' } },
+    });
+    expect(badMaps.statusCode).toBe(400);
+
+    const flag = await app.inject({ method: 'GET', url: '/api/flags/hr' });
+    expect(flag.statusCode).toBe(200);
+    expect(flag.headers['content-type']).toMatch(/^image\/(svg\+xml|png)/);
+    expect((await app.inject({ method: 'GET', url: '/api/flags/qq' })).statusCode).toBe(404);
+  }, 60_000);
+
   it('lehnt Bücher für unbekannte Trips und ungültige Formate ab', async () => {
     expect((await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: 'fehlt' } })).statusCode).toBe(
       404,

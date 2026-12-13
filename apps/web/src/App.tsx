@@ -25,6 +25,7 @@ export function App() {
     case 'export':
     case 'cover':
     case 'backups':
+    case 'options':
       view = <EditorShell route={route} />;
       break;
     default:

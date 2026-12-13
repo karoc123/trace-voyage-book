@@ -78,6 +78,8 @@ export const PageSchema = z.object({
   /** Rahmen je Slot-ID; gesetzt bei frei berechneten Layouts (`auto-*`), sonst Raster-Layout. */
   frames: z.record(z.string(), FrameSchema).optional(),
   manual: z.boolean(),
+  /** Kapitelseiten: Schlüssel des Kapitels (siehe `chapters.ts`), Nummer und Titel kommen von dort. */
+  chapter: z.string().optional(),
 });
 export type Page = z.infer<typeof PageSchema>;
 
@@ -109,6 +111,10 @@ export const BookOptionsSchema = z.object({
   entryHeader: z.object({ date: z.boolean(), place: z.boolean(), weather: z.boolean() }),
   travelersPage: z.boolean(),
   pageNumbers: z.boolean(),
+  /** Karten: Natural-Earth-Schummerung (`relief`) oder flache Flächen (`flat`). */
+  mapStyle: z.enum(['relief', 'flat']).default('relief'),
+  /** Runde Fotomarken an den Etappenorten der Übersichtskarte. */
+  mapPhotos: z.boolean().default(true),
 });
 export type BookOptions = z.infer<typeof BookOptionsSchema>;
 
@@ -241,6 +247,8 @@ export function createBook(input: NewBookInput): Book {
       entryHeader: { date: true, place: true, weather: true },
       travelersPage: input.trip.travelers.length > 0,
       pageNumbers: true,
+      mapStyle: 'relief',
+      mapPhotos: true,
     },
     travelers: input.trip.travelers.map((name) => ({ name })),
     entries,

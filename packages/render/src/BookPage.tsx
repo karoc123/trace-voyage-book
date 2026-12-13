@@ -29,7 +29,9 @@ import {
   type TripDetail,
   type TripEntry,
 } from '@tvb/core';
-import { ClosingAuto, DayHeader, StatsPage, TitleBlock, TravelersPage } from './autoPages.tsx';
+import { ChapterPage, ClosingAuto, DayHeader, StatsPage, TitleBlock, TravelersPage } from './autoPages.tsx';
+import { FlagUrlContext } from './flags.tsx';
+import { THEME_TOKENS } from './tokens.ts';
 import { mm } from './units.ts';
 
 export type RenderMode = 'print' | 'screen';
@@ -50,6 +52,8 @@ export type RenderContext = {
   emojiUrl: (emoji: string) => string;
   /** URL einer Buch-Datei unter `books/<id>/assets/` (Karte, Ortsmarken). */
   assetUrl?: (file: string) => string;
+  /** URL einer deckenden Landesflagge (ISO-Code klein); ohne: vereinfachte eingebaute Flaggen. */
+  flagUrl?: (iso: string) => string;
 };
 
 export type BookPageProps = {
@@ -300,69 +304,80 @@ export function BookPage(props: BookPageProps) {
     style.background = book.theme.accent;
   }
   const auto = page.layoutId.startsWith('auto-');
-  if (page.layoutId === 'auto-stats') style.background = '#f6f1ea';
-  const renderText = (text: string) => <TextRuns text={text} ctx={ctx} />;
+  if (page.layoutId === 'auto-stats') style.background = THEME_TOKENS.color.tint!;
+  if (page.layoutId === 'auto-chapter') style.background = THEME_TOKENS.color.deep!;
 
   return (
-    <section className="tvb-page" style={style} data-page={pageIndex + 1} data-side={side} lang="de">
-      {!layout && mode === 'screen' && (
-        <Placeholder frame={{ x: 0, y: 0, ...size }} label={`Unbekanntes Layout ${page.layoutId}`} />
-      )}
-      {layout?.slots.map((slot) => {
-        const slotProps: SlotProps = { ...props, slot, side, entry };
-        switch (slot.kind) {
-          case 'image':
-            return (
-              <ImageSlot
-                key={slot.id}
-                {...slotProps}
-                {...(page.kind === 'title' && !auto ? { overlay: 'bottom-dark' as const } : {})}
-              />
-            );
-          case 'entryHeader':
-            return <HeaderSlot key={slot.id} {...slotProps} />;
-          case 'text':
-            return <TextSlot key={slot.id} {...slotProps} />;
-          case 'map':
-            return <MapSlot key={slot.id} {...slotProps} />;
-          default:
-            return null;
-        }
-      })}
-      {page.kind === 'title' && !auto && <TitleText book={book} format={format} />}
-      {page.kind === 'closing' && !auto && <ClosingPage book={book} format={format} mode={mode} />}
-      {page.layoutId === 'auto-title' && (
-        <TitleBlock
-          book={book}
-          trip={ctx.trip}
-          format={format}
-          top={page.frames?.image ? page.frames.image.y + page.frames.image.h : format.bleedMm + 40}
-        />
-      )}
-      {page.layoutId === 'auto-stats' && (
-        <StatsPage book={book} trip={ctx.trip} format={format} side={side} renderText={renderText} />
-      )}
-      {page.layoutId === 'auto-closing' && (
-        <ClosingAuto
-          book={book}
-          trip={ctx.trip}
-          format={format}
-          side={side}
-          mode={mode}
-          imageBottom={page.frames?.image && page.slots.image ? page.frames.image.y + page.frames.image.h : undefined}
-        />
-      )}
-      {page.layoutId === 'auto-travelers' && (
-        <TravelersPage
-          book={book}
-          format={format}
-          side={side}
-          avatarUrl={(file) => (ctx.assetUrl ? ctx.assetUrl(file) : undefined)}
-        />
-      )}
-      {layout?.pageNumber && book.options.pageNumbers && (
-        <PageNumber format={format} pageIndex={pageIndex} side={side} />
-      )}
-    </section>
+    <FlagUrlContext.Provider value={ctx.flagUrl}>
+      <section className="tvb-page" style={style} data-page={pageIndex + 1} data-side={side} lang="de">
+        {!layout && mode === 'screen' && (
+          <Placeholder frame={{ x: 0, y: 0, ...size }} label={`Unbekanntes Layout ${page.layoutId}`} />
+        )}
+        {layout?.slots.map((slot) => {
+          const slotProps: SlotProps = { ...props, slot, side, entry };
+          switch (slot.kind) {
+            case 'image':
+              return (
+                <ImageSlot
+                  key={slot.id}
+                  {...slotProps}
+                  {...(page.kind === 'title' && !auto ? { overlay: 'bottom-dark' as const } : {})}
+                />
+              );
+            case 'entryHeader':
+              return <HeaderSlot key={slot.id} {...slotProps} />;
+            case 'text':
+              return <TextSlot key={slot.id} {...slotProps} />;
+            case 'map':
+              return <MapSlot key={slot.id} {...slotProps} />;
+            default:
+              return null;
+          }
+        })}
+        {page.kind === 'title' && !auto && <TitleText book={book} format={format} />}
+        {page.kind === 'closing' && !auto && <ClosingPage book={book} format={format} mode={mode} />}
+        {page.layoutId === 'auto-title' && (
+          <TitleBlock
+            book={book}
+            trip={ctx.trip}
+            format={format}
+            top={page.frames?.image ? page.frames.image.y + page.frames.image.h : format.bleedMm + 40}
+          />
+        )}
+        {page.layoutId === 'auto-stats' && <StatsPage book={book} trip={ctx.trip} format={format} side={side} />}
+        {page.layoutId === 'auto-closing' && (
+          <ClosingAuto
+            book={book}
+            trip={ctx.trip}
+            format={format}
+            side={side}
+            mode={mode}
+            imageBottom={page.frames?.image && page.slots.image ? page.frames.image.y + page.frames.image.h : undefined}
+          />
+        )}
+        {page.layoutId === 'auto-chapter' && (
+          <ChapterPage
+            book={book}
+            trip={ctx.trip}
+            format={format}
+            side={side}
+            chapterKey={page.chapter}
+            imageBottom={page.frames?.image && page.slots.image ? page.frames.image.y + page.frames.image.h : undefined}
+            mapUrl={page.slots.map?.type === 'map' && ctx.assetUrl ? ctx.assetUrl(page.slots.map.asset) : undefined}
+          />
+        )}
+        {page.layoutId === 'auto-travelers' && (
+          <TravelersPage
+            book={book}
+            format={format}
+            side={side}
+            avatarUrl={(file) => (ctx.assetUrl ? ctx.assetUrl(file) : undefined)}
+          />
+        )}
+        {layout?.pageNumber && book.options.pageNumbers && (
+          <PageNumber format={format} pageIndex={pageIndex} side={side} />
+        )}
+      </section>
+    </FlagUrlContext.Provider>
   );
 }

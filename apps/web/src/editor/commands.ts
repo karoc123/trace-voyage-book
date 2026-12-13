@@ -6,11 +6,13 @@
 import { castDraft, current, type Draft } from 'immer';
 import {
   applyAlternative,
+  applyBookOptions,
   insertPage,
   movePage,
   relayoutEntry,
   removePage,
   type Book,
+  type BookOptions,
   type EntryState,
   type EntryWeight,
   type FocalPoint,
@@ -213,5 +215,34 @@ export function shiftPage(pageId: string, delta: number): Command {
   return {
     label: delta < 0 ? 'Seite nach vorn verschoben' : 'Seite nach hinten verschoben',
     recipe: (draft) => takePages(draft, movePage(snapshot(draft), pageId, delta)),
+  };
+}
+
+/**
+ * Buchoptionen (Karte, Ortsmarken, Zahlen, Kapitel, Kopfzeile, Reisende, Seitenzahlen, Kartenstil).
+ * Setzt Vorspann und Kapitelseiten neu; Eintragsseiten samt Anpassungen bleiben (`applyBookOptions`).
+ */
+export function setOptions(ctx: EditorContext, patch: Partial<BookOptions>, label: string): Command {
+  return {
+    label,
+    recipe: (draft) => {
+      const book = snapshot(draft);
+      const next = applyBookOptions(book, ctx.trip, { ...book.options, ...patch }, ctx.layout);
+      draft.options = castDraft(next.options);
+      if (next.pages !== book.pages) takePages(draft, next);
+    },
+  };
+}
+
+/** Profilbild einer reisenden Person setzen (Dateiname unter assets/) oder entfernen. */
+export function setAvatar(name: string, file: string | undefined): Command {
+  return {
+    label: file ? `Profilbild für ${name} gesetzt` : `Profilbild für ${name} entfernt`,
+    recipe: (draft) => {
+      const t = draft.travelers.find((x) => x.name === name);
+      if (!t) return;
+      if (file) t.avatarAsset = file;
+      else delete t.avatarAsset;
+    },
   };
 }

@@ -16,6 +16,10 @@
   --tvb-color-map-land: #f3eee4;
   --tvb-color-map-land-2: #e9e1d2;
   --tvb-color-map-relief: #d9cfbc;
+  --tvb-color-map-shade: #cbbda4;
+  --tvb-color-map-light: #fcfaf6;
+  --tvb-color-map-shade-2: #c9bda8;
+  --tvb-color-map-light-2: #f2ede3;
   --tvb-color-map-water: #b4c7cd;
   --tvb-color-map-water-deep: #a3b9c0;
   --tvb-color-map-border: #a79c8c;
@@ -24,6 +28,10 @@
   --tvb-color-transport-ferry: #1f74a0;
   --tvb-color-transport-bike: #5e8a2e;
   --tvb-color-transport-foot: #8a5fb0;
+  --tvb-color-transport-train: #3b4a8c;
+  --tvb-color-transport-bus: #c7861c;
+  --tvb-color-transport-plane: #5c6670;
+  --tvb-color-transport-other: #8c8479;
   --tvb-font-family: 'Figtree', sans-serif;
   --tvb-font-weight-regular: 400;
   --tvb-font-weight-semibold: 600;

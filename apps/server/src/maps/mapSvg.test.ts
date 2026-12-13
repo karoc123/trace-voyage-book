@@ -1,6 +1,7 @@
-import { getFormat, type TripDetail } from '@tvb/core';
+import { chapterCandidates, getFormat, type TripDetail } from '@tvb/core';
 import { describe, expect, it } from 'vitest';
-import { locatorSvg, overviewMapSpread } from './mapSvg.ts';
+import { chapterMapSvg, locatorSvg, overviewMapSpread, Projection, transportStyle, type ReliefFn } from './mapSvg.ts';
+import { tintRelief } from './relief.ts';
 import type { GeoLayers } from './naturalEarth.ts';
 
 // Synthetische Geometrie: ein rechteckiges „Testland“ um eine erfundene Route.
@@ -72,8 +73,8 @@ const format = getFormat('epubli-quadrat-205');
 const opts = { trimMm: format.trimMm, bleedMm: format.bleedMm, safeMm: format.safeMm, accent: '#e0502b' };
 
 describe('Übersichtskarte', () => {
-  it('liefert zwei Seitenhälften eines Bogens mit Route, Legende und Quellenangabe', () => {
-    const { left, right } = overviewMapSpread(trip, layers, opts);
+  it('liefert zwei Seitenhälften eines Bogens mit Route, Legende und Quellenangabe', async () => {
+    const { left, right } = await overviewMapSpread(trip, layers, opts);
     // Bogen 2 × Endformat + 2 × Beschnitt, jede Hälfte zeigt ihre Seite samt Außenbeschnitt
     const half = format.trimMm.w + format.bleedMm;
     expect(left).toContain(`viewBox="0 0 ${half} `);
@@ -86,8 +87,8 @@ describe('Übersichtskarte', () => {
     }
   });
 
-  it('wirft ohne Route und Orte', () => {
-    expect(() => overviewMapSpread({ ...trip, route: null, entries: [] }, layers, opts)).toThrow();
+  it('wirft ohne Route und Orte', async () => {
+    await expect(overviewMapSpread({ ...trip, route: null, entries: [] }, layers, opts)).rejects.toThrow();
   });
 });
 
@@ -100,5 +101,113 @@ describe('Ortsmarke', () => {
 
   it('liefert null ohne Ort', () => {
     expect(locatorSvg(trip, 'fehlt', layers, { sizeMm: 24, accent: '#e0502b' })).toBeNull();
+  });
+});
+
+// 1×1-JPEG als Platzhalter für Relief und Fotomarken (synthetisch)
+const DOT = 'data:image/jpeg;base64,AAAA';
+const fakeRelief: ReliefFn = async (box) => ({ href: DOT, box });
+
+describe('Projektion', () => {
+  it('bildet die Ausdehnung in den Rahmen ab und zurück', () => {
+    const pts: [number, number][] = [
+      [10, 45],
+      [12, 47],
+    ];
+    const proj = Projection.fit(pts, { x: 5, y: 5, w: 100, h: 60 });
+    for (const p of pts) {
+      const [x, y] = proj.p(p);
+      expect(x).toBeGreaterThanOrEqual(5 - 1e-9);
+      expect(x).toBeLessThanOrEqual(105 + 1e-9);
+      expect(y).toBeGreaterThanOrEqual(5 - 1e-9);
+      expect(y).toBeLessThanOrEqual(65 + 1e-9);
+      const back = proj.inverse([x, y]);
+      expect(back[0]).toBeCloseTo(p[0], 9);
+      expect(back[1]).toBeCloseTo(p[1], 9);
+    }
+    // Norden oben
+    expect(proj.p([10, 47])[1]).toBeLessThan(proj.p([10, 45])[1]);
+  });
+});
+
+describe('Routen nach Verkehrsmittel', () => {
+  it('unterscheidet Linienarten, Auto in Akzentfarbe', () => {
+    expect(transportStyle('car', '#e0502b')).toEqual({ color: '#e0502b' });
+    expect(transportStyle('ferry', '#e0502b').dash).toBeDefined();
+    expect(transportStyle('foot', '#e0502b').dash).toBeDefined();
+    expect(transportStyle('train', '#e0502b').color).not.toBe('#e0502b');
+  });
+
+  it('zeichnet Fähre gestrichelt und nennt sie in der Legende', async () => {
+    const ferry: TripDetail = {
+      ...trip,
+      route: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { transport: 'car' },
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [10, 47],
+                [10.4, 46.2],
+              ],
+            },
+          },
+          {
+            type: 'Feature',
+            properties: { transport: 'ferry' },
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [10.4, 46.2],
+                [11, 45],
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const { left, right } = await overviewMapSpread(ferry, layers, opts);
+    const both = left + right;
+    expect(both).toContain(`stroke-dasharray="${transportStyle('ferry', '#e0502b').dash}"`);
+    expect(both).toContain('Fähre');
+  });
+});
+
+describe('Relief und Fotomarken', () => {
+  it('legt das eingefärbte Relief beschnitten unter die Länder und setzt runde Fotomarken', async () => {
+    const photos = { '2030-05-02-e': DOT };
+    const { left, right } = await overviewMapSpread(trip, layers, { ...opts, relief: fakeRelief, photos });
+    const both = left + right;
+    expect(both).toMatch(/<clipPath id="[^"]+-v">/);
+    expect(both).toContain(DOT);
+    expect(both).not.toMatch(/opacity|rgba\(/i);
+  });
+
+  it('färbt flach = Grundton, dunkel = Schatten, hell = Licht', () => {
+    const tones = { shadow: '#000000', base: '#808080', light: '#ffffff' };
+    const out = tintRelief(Uint8Array.from([206, 40, 250]), tones);
+    expect([...out.subarray(0, 3)]).toEqual([128, 128, 128]);
+    expect([...out.subarray(3, 6)]).toEqual([0, 0, 0]);
+    expect([...out.subarray(6, 9)]).toEqual([255, 255, 255]);
+  });
+});
+
+describe('Kapitelkarte', () => {
+  it('zeigt Land als Silhouette und den Abschnitt des Kapitels', async () => {
+    const withCountry: TripDetail = { ...trip, entries: trip.entries.map((e) => ({ ...e, country: 'Testland' })) };
+    const [chapter] = chapterCandidates(withCountry, 'week');
+    const svg = await chapterMapSvg(withCountry, chapter!, undefined, true, layers, {
+      wMm: 78,
+      hMm: 74,
+      accent: '#e0502b',
+      relief: fakeRelief,
+    });
+    expect(svg).toMatch(/^<svg/);
+    expect(svg).toContain('viewBox="0 0 78 74"');
+    expect(svg).toContain('#e0502b');
+    expect(svg).not.toMatch(/opacity|rgba\(/i);
   });
 });

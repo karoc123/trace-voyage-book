@@ -10,10 +10,12 @@ import { DataRepoReader } from './data/reader.ts';
 import { JobQueue } from './export/jobs.ts';
 import { createLimiter } from './limit.ts';
 import { EmojiService } from './media/emoji.ts';
+import { FlagService } from './media/flags.ts';
 import { ImageService } from './media/images.ts';
 import { registerBookRoutes } from './routes/books.ts';
 import { registerEmojiRoutes } from './routes/emoji.ts';
 import { registerExportRoutes } from './routes/export.ts';
+import { registerFlagRoutes } from './routes/flags.ts';
 import { registerMediaRoutes } from './routes/media.ts';
 import { registerTripRoutes } from './routes/trips.ts';
 
@@ -77,10 +79,20 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     limit: createLimiter(config.imageConcurrency),
   });
   registerEmojiRoutes(app, { emoji });
+  registerFlagRoutes(app, { flags: new FlagService() });
   const jobs = new JobQueue((err, job) =>
     app.log.error({ err, jobId: job.id, bookId: job.bookId }, 'Job fehlgeschlagen'),
   );
-  registerExportRoutes(app, { store, jobs, baseUrl: () => internalBaseUrl(app) });
+  registerExportRoutes(app, {
+    store,
+    jobs,
+    baseUrl: () => internalBaseUrl(app),
+    refreshMaps: async (bookId) => {
+      const book = await store.get(bookId);
+      const trip = book && (await generator.trip(book.tripId));
+      if (book && trip) await generator.mapAssets(book, trip);
+    },
+  });
   app.addHook('onClose', async () => images.flushAll());
 
   const hasWebDist = await canAccess(path.join(config.webDistDir, 'index.html'), constants.R_OK);

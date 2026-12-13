@@ -8,8 +8,10 @@ import {
   deletePage,
   excludeMedia,
   placeImage,
+  setAvatar,
   setCrop,
   setFocal,
+  setOptions,
   setReviewed,
   setWeight,
   shiftPage,
@@ -142,6 +144,24 @@ describe('Editor-Befehle', () => {
     step = run(step.book, step.history, deletePage(inserted.id));
     expect(step.book.pages.some((p) => p.id === inserted.id)).toBe(false);
     expect(step.book.pages.length % 4).toBe(0);
+    let back = step;
+    for (let i = 0; i < 3; i++) back = undo(back.book, back.history)!;
+    expect(plain(back.book)).toEqual(plain(book));
+  });
+  it('schaltet Buchoptionen um, behält Eintragsseiten und macht es rückgängig', () => {
+    const book = testBook();
+    const entryPages = (b: Book) => b.pages.filter((p) => p.kind === 'entry').map((p) => [p.layoutId, p.entryId]);
+    const on = !book.options.statsPage;
+    let step = run(book, EMPTY_HISTORY, setOptions(ctx, { statsPage: on }, 'Zahlen'));
+    expect(step.book.options.statsPage).toBe(on);
+    expect(step.book.pages.some((p) => p.kind === 'stats')).toBe(on);
+    expect(entryPages(step.book)).toEqual(entryPages(book));
+    expect(step.book.pages.length % 4).toBe(0);
+    const pages = step.book.pages;
+    step = run(step.book, step.history, setOptions(ctx, { pageNumbers: !book.options.pageNumbers }, 'Nummern'));
+    expect(step.book.pages).toBe(pages);
+    step = run(step.book, step.history, setAvatar('Erika Muster', 'reisende-erika-muster-0000.jpg'));
+    expect(step.book.travelers[0]!.avatarAsset).toBe('reisende-erika-muster-0000.jpg');
     let back = step;
     for (let i = 0; i < 3; i++) back = undo(back.book, back.history)!;
     expect(plain(back.book)).toEqual(plain(book));

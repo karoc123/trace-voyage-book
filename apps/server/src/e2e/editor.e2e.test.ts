@@ -78,7 +78,7 @@ describe('Editor am Handy', () => {
   afterAll(async () => {
     await app?.close();
     await browser?.close();
-    if (root) await rm(root, { recursive: true, force: true });
+    if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }, 60_000);
 
   it('legt ein Buch an, bearbeitet eine Seite, macht rückgängig und lädt das PDF', async (ctx) => {

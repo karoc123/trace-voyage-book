@@ -14,6 +14,8 @@ export type ExportDeps = {
   jobs: JobQueue;
   /** Basis-URL, unter der Chromium die eigene Druck-Route erreicht. */
   baseUrl: () => string;
+  /** Karten vor dem Export nach den gespeicherten Optionen neu zeichnen (Stil, Fotomarken). */
+  refreshMaps?: (bookId: string) => Promise<void>;
 };
 
 export function exportsDir(booksDir: string, bookId: string): string {
@@ -29,6 +31,7 @@ export async function runExport(
   const book = await deps.store.get(bookId);
   if (!book) throw new Error(`Buch ${bookId} nicht gefunden`);
   await deps.store.backup(bookId);
+  await deps.refreshMaps?.(bookId);
   const dir = exportsDir(deps.store.booksDir, bookId);
   const browser = await launchBrowser();
   try {

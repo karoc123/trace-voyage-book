@@ -91,6 +91,9 @@ export function Overview() {
         back={paths.home}
       >
         <UndoRedo />
+        <button className="iconbtn" aria-label="Buchoptionen" onClick={() => navigate(paths.options(book.id))}>
+          <Icon name="options" />
+        </button>
         <button className="iconbtn accent" aria-label="Exportieren" onClick={() => navigate(paths.exportView(book.id))}>
           <Icon name="export" />
         </button>

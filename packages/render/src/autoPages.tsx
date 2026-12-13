@@ -4,6 +4,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import {
+  bookChapters,
   countryNameDe,
   displayEntryTitle,
   entryDay,
@@ -14,13 +15,19 @@ import {
   tripCountriesDe,
   tripDateRange,
   tripDayCount,
+  tripNumbers,
+  TRANSPORT_LABELS,
   type Book,
+  type DayStat,
+  type TemperaturePoint,
+  type TransportMode,
   type FormatPreset,
   type RectMm,
   type TripDetail,
   type TripEntry,
 } from '@tvb/core';
 import { Flag } from './flags.tsx';
+import { THEME_TOKENS } from './tokens.ts';
 import { mm } from './units.ts';
 
 const rectStyle = (r: RectMm): CSSProperties => ({ left: mm(r.x), top: mm(r.y), width: mm(r.w), height: mm(r.h) });
@@ -295,47 +302,194 @@ export function TitleBlock({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reise in Zahlen
+// Reise in Zahlen (Mockup 05-statistik, auf eine Seite verdichtet): große Kilometerzahl,
+// Kennzahlen, Kilometer pro Tag mit Pausentagen, Temperaturkurve, Verkehrsmittel (nur mit
+// Daten) und Tage je Land. Diagramme als SVG in mm, alle Flächen deckend.
+
+const COUNTRY_TONES = ['#14262d', '#22414b', '#4d7480', '#a9c0c6', '#cfdcdf'];
+const TRANSPORT_COLOR = (mode: TransportMode) => THEME_TOKENS.color[`transport-${mode}`] ?? '#8c8479';
+const tone = (i: number, n: number) => COUNTRY_TONES[n <= 2 ? i * 2 : i % COUNTRY_TONES.length]!;
+const darkTone = (hex: string) => COUNTRY_TONES.indexOf(hex) < 3;
+
+function KmChart({ days, width, height, accent }: { days: DayStat[]; width: number; height: number; accent: string }) {
+  const max = Math.max(1, ...days.map((d) => d.km));
+  const base = height - 5;
+  const top = 4;
+  const gap = days.length > 20 ? 0.6 : 1.6;
+  const col = width / days.length;
+  const bw = col - gap;
+  const step = max > 400 ? 200 : max > 150 ? 100 : max > 60 ? 50 : 20;
+  const grid = Array.from({ length: Math.floor(max / step) }, (_, i) => (i + 1) * step);
+  const y = (km: number) => base - (km / max) * (base - top);
+  const labelEvery = days.length > 16 ? Math.ceil(days.length / 16) : 1;
+  return (
+    <svg className="tvb-chart" viewBox={`0 0 ${width} ${height}`} style={{ width: mm(width), height: mm(height) }}>
+      {grid.map((g) => (
+        <g key={g}>
+          <line x1={0} x2={width} y1={y(g)} y2={y(g)} stroke="#dcd6cd" strokeWidth={0.2} />
+          <text x={0} y={y(g) - 0.8} fontSize={2.3} fill="#76706a">
+            {formatNumber(g)}
+          </text>
+        </g>
+      ))}
+      {days.map((d, i) => {
+        const x = i * col + gap / 2;
+        const cx = x + bw / 2;
+        const label = (i + 1) % labelEvery === 0 || i === 0;
+        return (
+          <g key={d.day}>
+            {d.km >= 1 ? (
+              <>
+                <rect x={x} y={y(d.km)} width={bw} height={base - y(d.km)} fill={accent} />
+                {days.length <= 20 && (
+                  <text x={cx} y={y(d.km) - 1} fontSize={2.5} fontWeight={700} textAnchor="middle" fill="#1d1c1a">
+                    {formatNumber(d.km)}
+                  </text>
+                )}
+              </>
+            ) : (
+              <>
+                <line x1={x} x2={x + bw} y1={base} y2={base} stroke="#bdb5aa" strokeWidth={0.6} />
+                {days.length <= 20 && bw >= 6 && (
+                  <text x={cx} y={base - 1.4} fontSize={2.2} textAnchor="middle" fill="#76706a">
+                    Pause
+                  </text>
+                )}
+              </>
+            )}
+            {label && (
+              <text x={cx} y={height - 0.8} fontSize={2.5} textAnchor="middle" fill="#76706a">
+                {d.day}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function TemperatureChart({
+  points,
+  total,
+  width,
+  height,
+  accent,
+}: {
+  points: TemperaturePoint[];
+  total: number;
+  width: number;
+  height: number;
+  accent: string;
+}) {
+  const cs = points.map((p) => p.c);
+  const lo = Math.floor(Math.min(...cs) / 5) * 5;
+  const hi = Math.max(lo + 5, Math.ceil(Math.max(...cs) / 5) * 5);
+  const col = width / total;
+  const x = (day: number) => (day - 0.5) * col;
+  const y = (c: number) => 3.5 + (1 - (c - lo) / (hi - lo)) * (height - 7);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(2)} ${y(p.c).toFixed(2)}`).join(' ');
+  const maxP = points.reduce((m, p) => (p.c > m.c ? p : m), points[0]!);
+  const minP = points.reduce((m, p) => (p.c < m.c ? p : m), points[0]!);
+  return (
+    <svg className="tvb-chart" viewBox={`0 0 ${width} ${height}`} style={{ width: mm(width), height: mm(height) }}>
+      {[lo, hi].map((g) => (
+        <g key={g}>
+          <line x1={0} x2={width} y1={y(g)} y2={y(g)} stroke="#dcd6cd" strokeWidth={0.2} />
+          <text x={0} y={y(g) - 0.8} fontSize={2.3} fill="#76706a">
+            {g}°
+          </text>
+        </g>
+      ))}
+      <path d={d} fill="none" stroke={accent} strokeWidth={0.7} strokeLinejoin="round" strokeLinecap="round" />
+      {points.map((p) => (
+        <circle key={p.day} cx={x(p.day)} cy={y(p.c)} r={0.9} fill={accent} stroke="#f6f1ea" strokeWidth={0.4} />
+      ))}
+      {[maxP, ...(minP.day !== maxP.day ? [minP] : [])].map((p) => (
+        <text
+          key={`l${p.day}`}
+          x={x(p.day)}
+          y={p === maxP ? y(p.c) - 1.8 : y(p.c) + 3.8}
+          fontSize={2.6}
+          fontWeight={700}
+          textAnchor="middle"
+          fill="#1d1c1a"
+        >
+          {Math.round(p.c)}°
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+function StackBar({
+  parts,
+  width,
+  height,
+}: {
+  parts: { key: string; share: number; fill: string; top?: string; bottom?: string; dark?: boolean }[];
+  width: number;
+  height: number;
+}) {
+  const gap = 0.6;
+  const usable = width - gap * (parts.length - 1);
+  const widths = parts.map((p) => Math.max(0.6, p.share * usable));
+  const starts = widths.map((_, i) => widths.slice(0, i).reduce((a, w) => a + w + gap, 0));
+  return (
+    <svg className="tvb-chart" viewBox={`0 0 ${width} ${height}`} style={{ width: mm(width), height: mm(height) }}>
+      {parts.map((p, i) => {
+        const w = widths[i]!;
+        const at = starts[i]!;
+        const ink = p.dark ? '#ffffff' : '#1d1c1a';
+        const fits = w >= 16;
+        return (
+          <g key={p.key}>
+            <rect x={at} y={0} width={w} height={height} fill={p.fill} />
+            {fits && p.top && (
+              <text x={at + 2.2} y={height / 2 - 0.6} fontSize={2.9} fontWeight={700} fill={ink}>
+                {p.top}
+              </text>
+            )}
+            {fits && p.bottom && (
+              <text x={at + 2.2} y={height / 2 + 3.2} fontSize={2.6} fill={ink}>
+                {p.bottom}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 export function StatsPage({
   book,
   trip,
   format,
   side,
-  renderText,
 }: {
   book: Book;
   trip: TripDetail;
   format: FormatPreset;
   side: 'left' | 'right';
-  renderText: (text: string) => ReactNode;
 }) {
   const { bleedMm: b, safeMm: s, trimMm: t } = format;
   const left = b + (side === 'right' ? s.inner : s.outer);
   const width = t.w - s.inner - s.outer;
   const accent = book.theme.accent;
+  const n = tripNumbers(trip);
   const days = tripDayCount(trip);
   const countries = tripCountriesDe(trip);
-  const countryRaw = [
-    ...new Set([...trip.entries.map((e) => e.country), ...trip.countries].filter((c): c is string => !!c)),
-  ];
   const photos = imageCount(trip);
-  const km = trip.stats.distanceKm;
-  const range = tripDateRange(trip);
-
-  // Balken je Reisetag
-  const perDay: { day: number; km: number; entry?: TripEntry }[] = [];
-  if (days > 0 && range.start) {
-    const start = Date.parse(`${range.start}T00:00:00Z`);
-    for (let d = 0; d < days; d++) {
-      const iso = new Date(start + d * 86_400_000).toISOString().slice(0, 10);
-      const entry = trip.entries.find((e) => e.date === iso);
-      perDay.push({ day: d + 1, km: trip.stats.distanceByDayKm?.[iso] ?? 0, ...(entry ? { entry } : {}) });
-    }
-  }
-  const maxKm = Math.max(1, ...perDay.map((p) => p.km));
-  const showBars = perDay.some((p) => p.km > 0) && perDay.length <= 40;
-  const barArea = { h: 62 };
+  const km = n.totalKm;
+  const driving = n.days.filter((d) => d.km >= 1);
+  const showBars = driving.length > 0 && n.days.length <= 60;
+  const showTemp = n.temperature.length >= 2 && n.days.length <= 60;
+  const showTransport = n.transport.length > 0;
+  const showCountries = n.countries.length > 0;
+  // Höhe des Tagesdiagramms nach dem verbleibenden Platz
+  const free = t.h - s.top - s.bottom - 62 - (showTemp ? 27 : 0) - (showTransport ? 22 : 0) - (showCountries ? 19 : 0);
+  const barH = Math.max(28, Math.min(62, free - 8));
 
   const figures: { value: string; label: string; icon: keyof typeof ICONS }[] = [
     { value: String(days), label: days === 1 ? 'Tag' : 'Tage', icon: 'calendar' },
@@ -343,6 +497,14 @@ export function StatsPage({
     { value: String(trip.entries.length), label: trip.entries.length === 1 ? 'Etappe' : 'Etappen', icon: 'pin' },
     { value: formatNumber(photos), label: 'Fotos', icon: 'camera' },
   ];
+  const pauses = n.days.length - driving.length;
+  const lead =
+    km !== undefined && n.avgKmPerTravelDay !== undefined
+      ? `Durchschnittlich ${formatNumber(n.avgKmPerTravelDay)} km an ${driving.length === 1 ? 'einem Fahrtag' : `${driving.length} Fahrtagen`}${
+          pauses > 0 ? `, ${pauses === 1 ? 'ein Tag' : `${pauses} Tage`} ohne Strecke` : ''
+        }${n.longestDay ? ` – am weitesten am ${n.longestDay.day}. Tag mit ${formatNumber(n.longestDay.km)} km` : ''}.`
+      : '';
+  const totalDays = n.countries.reduce((x, c) => x + c.days, 0);
 
   return (
     <div className="tvb-stats" style={{ left: mm(left), top: mm(b + s.top + 2), width: mm(width) }}>
@@ -360,6 +522,7 @@ export function StatsPage({
           <span className="u">Tage unterwegs</span>
         </div>
       )}
+      {lead && <p className="tvb-stats-lead">{lead}</p>}
       <div className="tvb-figures">
         {figures.map((f) => (
           <div key={f.label} className="tvb-figure">
@@ -370,39 +533,155 @@ export function StatsPage({
         ))}
       </div>
       {showBars && (
-        <div className="tvb-bars">
-          <p className="tvb-kicker muted">Kilometer pro Tag</p>
-          <div className="tvb-bars-row" style={{ height: mm(barArea.h + 14) }}>
-            {perDay.map((p) => (
-              <div key={p.day} className="tvb-bar-col">
-                <span className="km">{p.km >= 1 ? formatNumber(p.km) : ''}</span>
-                <span
-                  className="bar"
-                  style={{ height: mm(Math.max(0.6, (p.km / maxKm) * barArea.h)), background: accent }}
-                />
-                <span className="d">{p.day}</span>
-                <span className="wx">
-                  {p.entry?.weather ? renderText(p.entry.weather) : null}
-                  {p.entry?.temperatureC !== undefined && !p.entry.weather?.includes('°')
-                    ? ` ${Math.round(p.entry.temperatureC)}°`
-                    : ''}
-                </span>
-              </div>
+        <div className="tvb-chart-block">
+          <p className="tvb-chart-title">Kilometer pro Tag</p>
+          <KmChart days={n.days} width={width} height={barH} accent={accent} />
+        </div>
+      )}
+      {showTemp && (
+        <div className="tvb-chart-block">
+          <p className="tvb-chart-title">Temperatur am Tag</p>
+          <TemperatureChart points={n.temperature} total={n.days.length} width={width} height={19} accent={accent} />
+        </div>
+      )}
+      {showTransport && (
+        <div className="tvb-chart-block">
+          <p className="tvb-chart-title">Unterwegs mit</p>
+          <StackBar
+            width={width}
+            height={6}
+            parts={n.transport.map((x) => ({ key: x.mode, share: x.share, fill: TRANSPORT_COLOR(x.mode) }))}
+          />
+          <div className="tvb-modes">
+            {n.transport.map((x) => (
+              <span key={x.mode}>
+                <i style={{ background: TRANSPORT_COLOR(x.mode) }} />
+                <b>{TRANSPORT_LABELS[x.mode]}</b> {formatNumber(x.km)} km
+              </span>
             ))}
           </div>
         </div>
       )}
-      {countryRaw.length > 0 && (
-        <div className="tvb-countries">
-          {countryRaw.map((c) => (
-            <span key={c}>
-              <Flag country={c} heightMm={3.2} />
-              {countryNameDe(c)}
-            </span>
-          ))}
+      {showCountries && (
+        <div className="tvb-chart-block">
+          <p className="tvb-chart-title">Tage je Land</p>
+          <StackBar
+            width={width}
+            height={11}
+            parts={n.countries.map((c, i) => {
+              const fill = tone(i, n.countries.length);
+              return {
+                key: c.country,
+                share: c.days / Math.max(1, totalDays),
+                fill,
+                dark: darkTone(fill),
+                top: `${c.days} ${c.days === 1 ? 'Tag' : 'Tage'}`,
+                bottom: countryNameDe(c.country),
+              };
+            })}
+          />
+          <div className="tvb-countries">
+            {n.countries.map((c) => (
+              <span key={c.country}>
+                <Flag country={c.country} heightMm={3.2} />
+                {countryNameDe(c.country)}
+              </span>
+            ))}
+          </div>
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kapitelseite (Mockup 06-kapitel, auf eine Seite verdichtet): Bild randabfallend oben, darunter
+// dunkle Fläche mit Kapitelnummer, Titel, Flagge und Zeitraum, Kennzahlen und Kapitelkarte.
+
+const DAY_MS = 86_400_000;
+
+export function ChapterPage({
+  book,
+  trip,
+  format,
+  side,
+  chapterKey,
+  imageBottom,
+  mapUrl,
+}: {
+  book: Book;
+  trip: TripDetail;
+  format: FormatPreset;
+  side: 'left' | 'right';
+  chapterKey: string | undefined;
+  /** Unterkante des Kapitelbildes (mm); ohne Bild beginnt die Fläche oben. */
+  imageBottom: number | undefined;
+  mapUrl: string | undefined;
+}) {
+  const chapters = bookChapters(book, trip);
+  const chapter = chapters.find((c) => c.key === chapterKey);
+  if (!chapter) return null;
+  const { bleedMm: b, safeMm: s, trimMm: t } = format;
+  const left = b + (side === 'right' ? s.inner : s.outer);
+  const width = t.w - s.inner - s.outer;
+  const accent = book.theme.accent;
+  const entries = trip.entries.filter((e) => chapter.entryIds.includes(e.id));
+  const startMs = chapter.start ? Date.parse(`${chapter.start}T00:00:00Z`) : NaN;
+  const endMs = chapter.end ? Date.parse(`${chapter.end}T00:00:00Z`) : NaN;
+  const days = Number.isFinite(startMs)
+    ? Math.round(((Number.isFinite(endMs) ? endMs : startMs) - startMs) / DAY_MS) + 1
+    : 0;
+  const km = entries.reduce((n, e) => n + (entryDistanceKm(trip, e) ?? 0), 0);
+  const photos = entries.reduce((n, e) => n + e.media.length, 0);
+  const figures = [
+    days > 0 ? { v: String(days), l: days === 1 ? 'Tag' : 'Tage' } : null,
+    { v: String(entries.length), l: entries.length === 1 ? 'Eintrag' : 'Einträge' },
+    km >= 1 ? { v: formatNumber(km), l: 'km unterwegs' } : null,
+    { v: formatNumber(photos), l: 'Fotos' },
+  ].filter((f): f is { v: string; l: string } => !!f);
+
+  const top = (imageBottom ?? b + s.top) + (imageBottom !== undefined ? 8 : 20);
+  const bottom = b + t.h - s.bottom;
+  const mapW = mapUrl ? Math.min(66, width * 0.4) : 0;
+  const mapH = mapUrl ? Math.min(bottom - top, mapW * (74 / 78)) : 0;
+  const textW = width - (mapUrl ? mapW + 7 : 0);
+  const titleSize = chapter.title.length > 18 ? 's' : 'm';
+  return (
+    <>
+      <div className="tvb-chapter" style={{ left: mm(left), top: mm(top), width: mm(textW), height: mm(bottom - top) }}>
+        <p className="tvb-kicker">
+          Kapitel {chapter.number} von {chapters.length}
+        </p>
+        <div className="tvb-chapter-head">
+          <span className="n" style={{ color: accent }}>
+            {chapter.number}
+          </span>
+          <div>
+            <h2 className={`tvb-chapter-title ${titleSize}`}>{chapter.title}</h2>
+            <p className="tvb-chapter-meta">
+              {chapter.country && <Flag country={chapter.country} heightMm={3.4} />}
+              <span>{formatDateRange(chapter.start, chapter.end)}</span>
+            </p>
+          </div>
+        </div>
+        <div className="tvb-chapter-figures">
+          {figures.map((f) => (
+            <div key={f.l}>
+              <span className="v">{f.v}</span>
+              <span className="l">{f.l}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {mapUrl && (
+        <img
+          className="tvb-chapter-map"
+          src={mapUrl}
+          alt=""
+          style={{ left: mm(left + width - mapW), top: mm(top), width: mm(mapW), height: mm(mapH) }}
+        />
+      )}
+    </>
   );
 }
 
@@ -468,6 +747,20 @@ export function RouteSignature({ trip, box, accent }: { trip: TripDetail; box: R
 // ---------------------------------------------------------------------------------------------
 // Schlussseite
 
+/** Quellenangabe für Karten (Übersicht, Kapitelkarten, Ortsmarken), sonst leer. */
+export function mapCredit(book: Book): string {
+  const maps = book.pages.some(
+    (p) =>
+      p.kind === 'map' ||
+      p.slots.map?.type === 'map' ||
+      Object.values(p.slots).some((s) => s.type === 'entryHeader' && !!s.locator),
+  );
+  if (!maps) return '';
+  return book.options.mapStyle === 'relief'
+    ? 'Kartengrundlage und Relief: Natural Earth (gemeinfrei). '
+    : 'Kartengrundlage: Natural Earth (gemeinfrei). ';
+}
+
 export function ClosingAuto({
   book,
   trip,
@@ -513,8 +806,7 @@ export function ClosingAuto({
   );
   const imprint = (
     <div className="tvb-imprint" style={{ left: mm(left), width: mm(width - zone.w), top: mm(b + t.h - s.bottom - 9) }}>
-      Gesetzt aus der Figtree.{' '}
-      {book.pages.some((p) => p.kind === 'map') ? 'Kartengrundlage: Natural Earth (gemeinfrei). ' : ''}
+      Gesetzt aus der Figtree. {mapCredit(book)}
       Erstellt mit TraceVoyage Book.
     </div>
   );

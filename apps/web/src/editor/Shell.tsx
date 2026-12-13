@@ -7,6 +7,7 @@ import { navigate, paths, type Route } from '../router.tsx';
 import { BackupsView } from './BackupsView.tsx';
 import { ExportView } from './ExportView.tsx';
 import { Icon } from './icons.tsx';
+import { OptionsView, useMapSync } from './OptionsView.tsx';
 import { Overview } from './Overview.tsx';
 import { PageEditor } from './PageEditor.tsx';
 import { editorStore, useEditor } from './useEditor.ts';
@@ -22,6 +23,7 @@ export function EditorShell({ route }: { route: BookRoute }) {
   useEffect(() => {
     void open(route.bookId);
   }, [open, route.bookId]);
+  useMapSync();
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -68,6 +70,9 @@ export function EditorShell({ route }: { route: BookRoute }) {
         break;
       case 'backups':
         body = <BackupsView />;
+        break;
+      case 'options':
+        body = <OptionsView />;
         break;
       case 'cover':
         body = <CoverPlaceholder />;

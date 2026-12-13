@@ -14,6 +14,8 @@ export * from './placements.ts';
 export * from './demoBook.ts';
 export * from './countries.ts';
 export * from './tripFacts.ts';
+export * from './tripStats.ts';
+export * from './chapters.ts';
 export * from './mosaic.ts';
 export * from './textMeasure.ts';
 export * from './autoBook.ts';

@@ -23,6 +23,7 @@
 // Anpassungen), `relayoutEntry` (nur die Seiten eines Eintrags), `pageAlternatives` und
 // `applyAlternative` (Rangliste einer Bildseite).
 
+import { bookChapters, type Chapter } from './chapters.ts';
 import { createBook, type Book, type EntryState, type EntryWeight, type Frame, type Page, type Slot } from './book.ts';
 import { getFormat, pageSide, pageSizeMm, type FormatId, type FormatPreset } from './formats.ts';
 import { contentBoxMm, getLayout, type RectMm, type Side } from './layouts.ts';
@@ -49,6 +50,8 @@ export type AutoBookAssets = {
   map?: { left: string; right: string };
   /** Ortsmarke je Eintrag (Dateiname), erscheint im Tageskopf. */
   locators?: Record<string, string>;
+  /** Kapitelkarte je Kapitelschlüssel (Dateiname), erscheint auf der Kapitelseite. */
+  chapters?: Record<string, string>;
 };
 
 /** Gemeinsame Optionen aller Layout-Funktionen. */
@@ -599,7 +602,7 @@ function buildEntryPages(ctx: Ctx, b: Builder, plan: EntryPlan, photoPages: numb
 }
 
 function hasTravelersPage(book: Book): boolean {
-  return book.options.travelersPage && book.travelers.length > 0 && book.travelers.some((t) => !!t.avatarAsset);
+  return book.options.travelersPage && book.travelers.length > 0;
 }
 
 /** Titelbild ohne eigenes Trip-Titelbild: Querformat mit bester Auflösung im Titelrahmen. */
@@ -622,6 +625,50 @@ function pickClosingImage(ctx: Ctx, plans: EntryPlan[], exclude: string | undefi
 
 function closingImageRect(ctx: Ctx): RectMm {
   return { x: 0, y: 0, w: ctx.page.w, h: Math.round(ctx.page.h * 0.46) };
+}
+
+/** Bildbereich der Kapitelseite: randabfallend oben, darunter das dunkle Feld. */
+export function chapterImageRect(page: { w: number; h: number }): RectMm {
+  return { x: 0, y: 0, w: page.w, h: Math.round(page.h * 0.56) };
+}
+
+/** Kapitelbild: das Hauptbild eines Kapiteleintrags, das im Querstreifen am besten aussieht. */
+function pickChapterImage(ctx: Ctx, chapter: Chapter, avoid: Set<string>): Img | undefined {
+  const f = chapterImageRect(ctx.page);
+  const entries = chapter.entryIds.flatMap((id) => ctx.trip.entries.filter((e) => e.id === id));
+  const images = entries.flatMap((e) => entryImages(ctx.book, e));
+  return images
+    .map((img) => ({
+      img,
+      s:
+        (coverDpi(img, f) >= ctx.format.dpiWarn ? 0 : 10) +
+        cropLoss(img, f) * 2 +
+        // Das Hauptbild steht groß auf der folgenden Eintragsseite – lieber ein anderes Bild.
+        (img.hero && images.length > 1 ? 0.8 : 0) +
+        (avoid.has(img.key) ? 5 : 0),
+    }))
+    .sort((a, b) => a.s - b.s)[0]?.img;
+}
+
+function chapterPage(ctx: Ctx, chapter: Chapter, avoid: Set<string>): Omit<Page, 'id' | 'manual'> {
+  const img = pickChapterImage(ctx, chapter, avoid);
+  if (img) avoid.add(img.key);
+  return withChapterMap(ctx, {
+    kind: 'chapter',
+    layoutId: 'auto-chapter',
+    chapter: chapter.key,
+    slots: img ? { image: imageSlot(img.key) } : {},
+    frames: img ? { image: frame(chapterImageRect(ctx.page)) } : {},
+  });
+}
+
+/** Kapitelkarte (Server-Datei `kapitel-<key>.svg`) als `map`-Slot eintragen oder entfernen. */
+function withChapterMap<P extends Pick<Page, 'slots' | 'chapter'>>(ctx: Ctx, page: P): P {
+  const asset = page.chapter ? ctx.assets.chapters?.[page.chapter] : undefined;
+  const current = page.slots.map;
+  if (current?.type === 'map' ? current.asset === asset : !asset) return page;
+  const { map: _old, ...slots } = page.slots;
+  return { ...page, slots: asset ? { ...slots, map: { type: 'map', asset } } : slots };
 }
 
 export type AutoBookReport = {
@@ -717,9 +764,10 @@ export function layoutBook(
   const plans = trip.entries.map((e) => planEntry(ctx, e)).filter((p): p is EntryPlan => p !== null);
   const b: Builder = { pages: [], signatures: [] };
   const { front } = frontPages(ctx, b, plans);
+  const chapters = bookChapters(book, trip);
 
   // Seitenbudget
-  const fixed = front + 1;
+  const fixed = front + 1 + chapters.length;
   const natural = plans.reduce((s, p) => s + naturalPages(p), 0);
   const total = targetPageCount(ctx.format, fixed + natural);
   const budget = total - fixed;
@@ -766,7 +814,12 @@ export function layoutBook(
 
   let placedImages = 0;
   const perEntry: AutoBookReport['perEntry'] = [];
+  const avoid = new Set<string>();
+  const title = b.pages[0]?.slots.image;
+  if (title?.type === 'image') avoid.add(title.media);
   plans.forEach((plan, e) => {
+    const chapter = chapters.find((c) => c.entryIds[0] === plan.entry.id);
+    if (chapter) newPage(b, chapterPage(ctx, chapter, avoid));
     const start = b.pages.length;
     placedImages += buildEntryPages(ctx, b, plan, chosen[e]!);
     perEntry.push({ entryId: plan.entry.id, pages: b.pages.length - start, images: plan.images.length });
@@ -806,6 +859,8 @@ export function buildAutoBook(input: AutoBookInput): { book: Book; report: AutoB
       return avatar ? { ...t, avatarAsset: avatar } : t;
     });
   }
+  // Reisende-Seite im Vorschlag nur mit Profilbild (im Editor auch ohne, dann mit Initialen)
+  book.options.travelersPage = book.travelers.some((t) => !!t.avatarAsset);
   return layoutBook(book, trip, input);
 }
 
@@ -870,7 +925,84 @@ export function relayoutEntry(book: Book, trip: TripDetail, entryId: string, opt
     buildEntryPages(ctx, b, plan, best);
   }
 
-  return { ...book, pages: settlePages([...b.pages, ...kept.slice(at)], old, ctx.format) };
+  const pages = fixChapterPages(ctx, [...b.pages, ...kept.slice(at)], bookChapters(book, trip));
+  return { ...book, pages: settlePages(pages, old, ctx.format) };
+}
+
+/**
+ * Kapitelseiten in Ordnung bringen: ungültige entfernen (Kapitel ohne Einträge, anderer Modus),
+ * vorhandene direkt vor die erste Seite ihres ersten Eintrags stellen, fehlende neu anlegen.
+ * Vorhandene Seiten behalten Objekt und ID (Bildausschnitt, manuelle Änderungen).
+ */
+function fixChapterPages(ctx: Ctx, pages: Page[], chapters: Chapter[]): Page[] {
+  const valid = new Set(chapters.map((c) => c.key));
+  const existing = new Map<string, Page>();
+  const out = pages.filter((p) => {
+    if (p.kind !== 'chapter') return true;
+    if (p.chapter && valid.has(p.chapter) && !existing.has(p.chapter)) existing.set(p.chapter, p);
+    return false;
+  });
+  const avoid = new Set<string>();
+  const title = out[0]?.slots.image;
+  if (title?.type === 'image') avoid.add(title.media);
+  for (const p of existing.values()) if (p.slots.image?.type === 'image') avoid.add(p.slots.image.media);
+  for (const c of chapters) {
+    const at = out.findIndex((p) => p.entryId === c.entryIds[0]);
+    if (at < 0) continue;
+    const page = existing.get(c.key);
+    out.splice(at, 0, page ? withChapterMap(ctx, page) : { id: '', manual: false, ...chapterPage(ctx, c, avoid) });
+  }
+  return out;
+}
+
+/** Optionen, die nur die Darstellung ändern (kein Neusatz nötig). */
+const RENDER_ONLY_OPTIONS = ['pageNumbers', 'entryHeader', 'mapStyle', 'mapPhotos'] as const;
+
+/**
+ * Buchoptionen ändern (Editor): Vorspann (Titel, Reisende, Karte, Zahlen) neu zusammenstellen,
+ * Kapitelseiten und Ortsmarken anpassen, Eintragsseiten samt Anpassungen behalten. Die Seitenzahl
+ * wird wie beim Neusatz eines Eintrags ausgeglichen.
+ */
+export function applyBookOptions(
+  book: Book,
+  trip: TripDetail,
+  options: Book['options'],
+  opts: LayoutOptions = {},
+): Book {
+  const next: Book = { ...book, options };
+  const structural = (Object.keys(options) as (keyof Book['options'])[]).some(
+    (k) =>
+      !(RENDER_ONLY_OPTIONS as readonly string[]).includes(k) &&
+      JSON.stringify(options[k]) !== JSON.stringify(book.options[k]),
+  );
+  if (!structural) return next;
+  const ctx = makeCtx(next, trip, opts);
+  const old = book.pages;
+  // Vorspann: alles vor der ersten Kapitel-, Eintrags- oder Schlussseite
+  let bodyAt = old.findIndex((p) => p.kind === 'chapter' || p.kind === 'entry' || p.kind === 'closing');
+  if (bodyAt < 0) bodyAt = old.length;
+  const b: Builder = { pages: [], signatures: [] };
+  frontPages(ctx, b, []);
+  if (old[0]?.kind === 'title') b.pages[0] = old[0];
+  // Unveränderte Vorspannseiten behalten ihr Objekt (und damit ihre ID)
+  const front = b.pages.map(
+    (p) =>
+      old
+        .slice(0, bodyAt)
+        .find(
+          (o) => o.kind === p.kind && o.layoutId === p.layoutId && JSON.stringify(o.slots) === JSON.stringify(p.slots),
+        ) ?? p,
+  );
+  const locators = options.entryLocator ? (ctx.assets.locators ?? {}) : {};
+  const body = old.slice(bodyAt).map((p) => {
+    const h = p.slots.header;
+    if (h?.type !== 'entryHeader' || !p.entryId) return p;
+    const locator = locators[p.entryId];
+    if (locator === h.locator) return p;
+    return { ...p, slots: { ...p.slots, header: locator ? { ...h, locator } : { type: 'entryHeader' as const } } };
+  });
+  const pages = fixChapterPages(ctx, [...front, ...body], bookChapters(next, trip));
+  return { ...next, pages: settlePages(pages, old, ctx.format) };
 }
 
 /** Automatische Füllseite (Leerseite oder Momente-Seite), die der Seitenausgleich anpassen darf. */

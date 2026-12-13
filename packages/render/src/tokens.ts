@@ -47,6 +47,11 @@ export const THEME_TOKENS: ThemeTokens = {
     'map-land': '#f3eee4',
     'map-land-2': '#e9e1d2',
     'map-relief': '#d9cfbc',
+    // Schummerung (Natural-Earth-Relief): Schatten und Licht um die Landfarben
+    'map-shade': '#cbbda4',
+    'map-light': '#fcfaf6',
+    'map-shade-2': '#c9bda8',
+    'map-light-2': '#f2ede3',
     'map-water': '#b4c7cd',
     'map-water-deep': '#a3b9c0',
     'map-border': '#a79c8c',
@@ -56,6 +61,10 @@ export const THEME_TOKENS: ThemeTokens = {
     'transport-ferry': '#1f74a0',
     'transport-bike': '#5e8a2e',
     'transport-foot': '#8a5fb0',
+    'transport-train': '#3b4a8c',
+    'transport-bus': '#c7861c',
+    'transport-plane': '#5c6670',
+    'transport-other': '#8c8479',
   },
   font: {
     family: "'Figtree', sans-serif",

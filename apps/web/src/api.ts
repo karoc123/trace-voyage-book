@@ -1,6 +1,7 @@
 import type {
   BackupInfo,
   Book,
+  BookOptions,
   BookSummary,
   CreateBookRequest,
   LayoutContext,
@@ -111,4 +112,17 @@ export const api = {
   job: (jobId: string) => request<ExportJob>(`/api/jobs/${encodeURIComponent(jobId)}`).then((r) => r.data),
   exportUrl: (id: string, file = 'innenteil.pdf') => `${bookUrl(id)}/exports/${encodeURIComponent(file)}`,
   assetUrl: (id: string, file: string) => `${bookUrl(id)}/assets/${encodeURIComponent(file)}`,
+  /** Profilbild hochladen; der Server prüft und kodiert neu, Antwort ist der Dateiname. */
+  uploadAsset: (id: string, traveler: string, file: Blob) =>
+    request<{ file: string }>(`${bookUrl(id)}/assets?traveler=${encodeURIComponent(traveler)}`, {
+      method: 'POST',
+      headers: { 'content-type': file.type || 'application/octet-stream' },
+      body: file,
+    }).then((r) => r.data),
+  /** Karten für (geänderte) Optionen neu zeichnen; liefert den neuen Layout-Kontext. */
+  refreshMaps: (id: string, options: Partial<BookOptions>) =>
+    request<LayoutContext>(`${bookUrl(id)}/maps`, json({ options })).then((r) => r.data),
 };
+
+/** Flagge eines Landes (ISO-3166-1 alpha-2, flag-icons). */
+export const flagUrl = (iso: string) => `/api/flags/${encodeURIComponent(iso.toLowerCase())}`;

@@ -6,6 +6,7 @@ import {
   layoutOptionsFromContext,
   mediaIndex,
   type Book,
+  type BookOptions,
   type LayoutContext,
   type MediaItem,
   type TripDetail,
@@ -16,6 +17,10 @@ import type { Command, EditorContext } from './commands.ts';
 import { closeGroup, commit, EMPTY_HISTORY, redo, undo, type History } from './history.ts';
 
 export type Toast = { id: number; text: string; undo: boolean };
+
+/** Optionen, nach denen die Karten-Dateien gezeichnet werden (Server: `mapAssets`). */
+export const mapOptionsKey = (o: BookOptions) =>
+  JSON.stringify([o.overviewMap, o.entryLocator, o.chapters, o.mapStyle, o.mapPhotos]);
 
 export type EditorApi = {
   book: (id: string) => Promise<VersionedBook>;
@@ -35,6 +40,10 @@ export type EditorState = {
   history: History;
   save: SaveStatus;
   toast: Toast | null;
+  /** Für welche Optionen die Karten zuletzt gezeichnet wurden (`mapOptionsKey`). */
+  mapsFor: string | null;
+  /** Zähler gegen den Bild-Cache, wenn Karten mit gleichem Namen neu gezeichnet wurden. */
+  assetVersion: number;
 
   open: (bookId: string) => Promise<void>;
   /** Führt einen Befehl aus; `false`, wenn er nichts geändert hat. */
@@ -51,6 +60,8 @@ export type EditorState = {
   keepMine: () => Promise<boolean>;
   /** Sofort speichern (vor dem Export). */
   flush: () => Promise<boolean>;
+  /** Neuer Layout-Kontext nach dem Neuzeichnen der Karten. */
+  setLayoutContext: (ctx: LayoutContext, mapsFor: string) => void;
   showToast: (text: string, undo?: boolean) => void;
   dismissToast: () => void;
   close: () => void;
@@ -83,6 +94,8 @@ export function createEditorStore(deps: EditorStoreDeps) {
       history: EMPTY_HISTORY,
       save: { state: 'saved', etag: null },
       toast: null,
+      mapsFor: null,
+      assetVersion: 0,
 
       open: async (bookId) => {
         if (get().bookId === bookId && get().status !== 'error') return;
@@ -115,6 +128,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
             history: EMPTY_HISTORY,
             save: { state: 'saved', etag },
             toast: null,
+            mapsFor: mapOptionsKey(book.options),
           });
         } catch (err) {
           if (seq !== openSeq) return;
@@ -168,6 +182,12 @@ export function createEditorStore(deps: EditorStoreDeps) {
       keepMine: async () => (saver ? saver.keepMine() : true),
 
       flush: async () => (saver ? saver.flush() : true),
+
+      setLayoutContext: (layoutCtx, mapsFor) => {
+        const { trip, assetVersion } = get();
+        if (!trip) return;
+        set({ ctx: { trip, layout: layoutOptionsFromContext(layoutCtx) }, mapsFor, assetVersion: assetVersion + 1 });
+      },
 
       showToast: (text, undoable = false) => set({ toast: { id: ++toastId, text, undo: undoable } }),
 

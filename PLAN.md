@@ -503,9 +503,10 @@ Bildindex am Buchende, weitere Themes.
 | smol-toml | Frontmatter | BSD-3-Clause |
 | markdown-it | Markdown | MIT |
 | maplibre-gl | Karten | BSD-3-Clause |
-| flag-icons | Flaggen-SVG | MIT |
-| Natural Earth | Länderumrisse | gemeinfrei |
-| OSM-Vektorkacheln (z. B. OpenFreeMap) | Kartendaten | ODbL, Namensnennung nötig |
+| flag-icons 7.8 (npm, github.com/lipis/flag-icons, © Panayiotis Lipiridis) | Flaggen-SVG (Kapitel, Statistik, Titel), serverseitig als deckendes SVG/PNG ausgeliefert | MIT |
+| Natural Earth | Länderumrisse, Flüsse, Seen, Orte (Vektoren, zur Laufzeit geladen) | gemeinfrei |
+| Natural Earth „Shaded Relief, High Res“ (`SR_HR.zip`, naciscdn.org, ≈ 44 MB) | Schummerung der Karte „Papier“; zur Laufzeit geladen und unter `CACHE_DIR/natural-earth/` gecacht, nie im Repo; `MAP_DOWNLOAD=0` schaltet ab | gemeinfrei |
+| OSM-Vektorkacheln (z. B. OpenFreeMap) | Kartendaten (nicht verwendet, siehe Notizen aus Phase 5) | ODbL, Namensnennung nötig |
 | @fastify/static | SPA ausliefern | MIT |
 | typescript (6.0, wegen typescript-eslint) | Typcheck | Apache-2.0 |
 | eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, eslint-config-prettier, globals | Lint (dev) | MIT |
@@ -582,6 +583,10 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 - Erkennung sehr ähnlicher Bilder als Entfern-Vorschlag.
 - Weitere Druckereien als Format-Presets.
 - Satellitenkarte aus freien Daten (z. B. Sentinel-2 cloudless, CC BY 4.0) statt Natural-Earth-Flächen.
+  In Phase 5 bewusst weggelassen: Kacheln für Druckauflösung (≈ 300 dpi über ganze Doppelseiten)
+  wären groß, Lizenz und Namensnennung je Quelle müssten geklärt und der Download auf dem Pi gecacht
+  werden; die Relief-Karte „Papier“ deckt den Wow-Effekt vorerst ab.
+- Doppelseiten-Panorama (aus Phase 5 verschoben).
 
 ## 12. Offene Punkte (in Phase 2 klären)
 
@@ -812,3 +817,32 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
 - **Offen:** Cover-Ansicht (Phase 6), Preflight-Liste (Phase 7), Karten im Editor (Phase 5);
   Textüberlauf zeigt der Export nur als Seitenliste; Bilder lassen sich nicht per Ziehen tauschen
   (Tippen: erst Bild, dann Platz).
+
+### Notizen aus Phase 5
+
+- **Karten:** reine Vektor-SVGs (Natural Earth), serverseitig in `apps/server/src/maps/` erzeugt und
+  unter `books/<id>/assets/` abgelegt: Übersicht als Doppelseite (`karte-links/-rechts.svg`),
+  Kapitelkarten (`kapitel-<key>.svg`), Ortsmarken (`ort-NNN.svg`). Route je Verkehrsmittel gestrichelt
+  bzw. durchgezogen, Fotopins als runde Bildausschnitte, alles deckend. Stil „Papier“ mit Schummerung
+  aus Natural Earth SR_HR (gemeinfrei), auf den Kartenausschnitt zugeschnitten und deckend mit dem
+  Papierton verrechnet; „Flach“ ohne Schummerung. Keine OSM-Kacheln, keine Satellitenbilder (§11).
+- **Quellenangabe:** „Karte: Natural Earth“ auf jeder Kartenseite; sie steht auch dann, wenn der
+  Relief-Download fehlschlug (die Vektoren stammen ebenfalls von Natural Earth).
+- **Optionen:** `applyBookOptions` setzt Vorspann und Kapitelseiten neu, ohne Eintragsseiten anzufassen;
+  reine Darstellungsoptionen (`pageNumbers`, `dayHeader`, `mapPhotos`, `mapStyle`) ändern keine Seiten.
+  Der Editor ruft vorher `POST /api/books/:id/maps` (Karten passend zu den Optionen) und hält in
+  `mapsFor` fest, für welche Optionen die Karten gezeichnet sind; nach Undo/Redo werden sie
+  nachgezogen. Der Export zeichnet die Karten vor dem Rendern immer neu. Kapitelkarten des jeweils
+  anderen Kapitelmodus bleiben liegen, damit Undo sie wiederfindet.
+- **Kapitel und Statistik als Einzelseiten:** Die Mockups 05/06 zeigen Doppelseiten; umgesetzt sind
+  je eine rechte Seite mit randabfallendem Bild oben und dunklem Feld (Kapitel) bzw. eine
+  Statistikseite. So bleibt die Seitenfolge der Einträge ungestört. Das Kapitelbild meidet das
+  Hauptbild der folgenden Eintragsseite, kann aber weiter hinten als kleines Bild erneut auftauchen.
+- **Statistik:** km je Tag aus `trip.stats.distanceByDayKm`; fehlt das (z. B. ohne `meta.json`),
+  wird aus der Route geschätzt (Linienstücke dem nächstgelegenen Eintrag zugeordnet, sonst Luftlinie).
+  Verkehrsmittel-Anteile nur, wenn die Route Verkehrsmittel kennt.
+- **Flaggen:** `flag-icons` über `GET /api/flags/:code`; die handgezeichneten Flaggen bleiben als
+  Rückfall für den Druck ohne Server.
+- **Reisende:** Profilbild-Upload `POST /api/books/:id/assets?traveler=` (JPEG/PNG/WebP, ≤ 15 MB,
+  Inhalt geprüft, als JPEG neu kodiert, EXIF entfernt). Ohne Bild zeigt die Seite Initialen.
+- **Nicht umgesetzt:** Doppelseiten-Panorama (nach §11 verschoben), Satellitenkarte (§11).

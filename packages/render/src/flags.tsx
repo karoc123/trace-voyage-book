@@ -2,8 +2,14 @@
 // wenige Formen reduziert; bei der Druckgröße (3–5 mm) ist das kaum zu unterscheiden. Unbekannte
 // Länder bekommen ein neutrales Feld mit ISO-Kürzel. Alle Farben deckend.
 
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { findCountry } from '@tvb/core';
+
+/**
+ * Liefert die URL einer deckenden Flagge (flag-icons über `GET /api/flags/:iso`, 4 : 3). Ohne
+ * Anbieter (Mockups, Tests) zeichnet `Flag` die vereinfachten Flaggen unten.
+ */
+export const FlagUrlContext = createContext<((iso: string) => string) | undefined>(undefined);
 
 const W = 30;
 const H = 20;
@@ -180,6 +186,17 @@ export type FlagProps = { country: string; heightMm: number };
 /** Flagge zu Ländername (Data-Repo) oder ISO-Code. */
 export function Flag({ country, heightMm }: FlagProps) {
   const c = findCountry(country);
+  const flagUrl = useContext(FlagUrlContext);
+  if (c && flagUrl) {
+    return (
+      <img
+        className="tvb-flag"
+        src={flagUrl(c.iso.toLowerCase())}
+        alt={c.de}
+        style={{ height: `${heightMm}mm`, width: `${(heightMm * 4) / 3}mm`, outline: '0.1mm solid #bdb5aa' }}
+      />
+    );
+  }
   const draw = c ? FLAGS[c.iso] : undefined;
   const label = c?.iso ?? country.slice(0, 2).toUpperCase();
   return (

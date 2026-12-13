@@ -118,18 +118,19 @@ const AUTO_CSS = `
   font-size: ${T.size.kicker}; font-weight: 700; letter-spacing: ${T.tracking.caps};
   text-transform: uppercase; color: ${c.muted};
 }
-.tvb-bars { margin-top: 9mm; }
-.tvb-bars-row { display: flex; align-items: stretch; gap: 1.6mm; margin-top: 2mm; }
-.tvb-bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-.tvb-bar-col .km { font-size: 6.2pt; font-weight: 700; color: ${c['ink-soft']}; margin-bottom: 0.8mm; white-space: nowrap; }
-.tvb-bar-col .bar { width: 100%; display: block; flex: none; }
-.tvb-bar-col .d {
-  margin-top: 1.2mm; font-size: 6.6pt; font-weight: 700; color: ${c.ink};
-  border-top: ${T.line.hair} solid ${c['rule-strong']}; width: 100%; text-align: center; padding-top: 0.8mm;
+.tvb-stats-lead { margin: 3mm 0 0; max-width: 130mm; font-size: 9pt; line-height: 1.4; color: ${c['ink-soft']}; }
+.tvb-chart-block { margin-top: 6mm; }
+.tvb-chart-title {
+  margin: 0 0 1.6mm; font-size: ${T.size.kicker}; font-weight: 700; letter-spacing: ${T.tracking.caps};
+  text-transform: uppercase; color: ${c.muted};
 }
-.tvb-bar-col .wx { font-size: 6.2pt; color: ${c.muted}; white-space: nowrap; height: 3.6mm; margin-top: 0.6mm; }
+.tvb-chart { display: block; overflow: visible; font-family: inherit; }
+.tvb-modes { display: flex; flex-wrap: wrap; gap: 1mm 5mm; margin-top: 2mm; font-size: ${T.size.meta}; color: ${c['ink-soft']}; }
+.tvb-modes > span { display: inline-flex; align-items: center; gap: 1.4mm; }
+.tvb-modes i { display: inline-block; width: 2.6mm; height: 2.6mm; }
+.tvb-modes b { color: ${c.ink}; font-weight: 700; }
 .tvb-countries {
-  margin-top: 7mm; display: flex; flex-wrap: wrap; gap: 2mm 5mm;
+  margin-top: 2mm; display: flex; flex-wrap: wrap; gap: 2mm 5mm;
   font-size: ${T.size.meta}; font-weight: 600; color: ${c['ink-soft']};
 }
 .tvb-countries > span { display: inline-flex; align-items: center; gap: 1.4mm; }
@@ -151,6 +152,29 @@ const AUTO_CSS = `
 .tvb-traveler figcaption { font-size: 11pt; font-weight: 700; }
 .tvb-avatar { display: block; border-radius: 50%; object-fit: cover; }
 .tvb-avatar.initials { display: flex; align-items: center; justify-content: center; color: #ffffff; font-weight: 800; }
+.tvb-chapter { position: absolute; color: ${c['on-deep']}; display: flex; flex-direction: column; }
+.tvb-chapter .tvb-kicker { color: ${c['on-deep-muted']}; }
+.tvb-chapter-head { display: flex; align-items: flex-start; gap: 5mm; margin-top: 3mm; }
+.tvb-chapter-head .n { font-size: 74pt; font-weight: 800; line-height: 0.78; letter-spacing: -0.04em; flex: none; }
+.tvb-chapter-title { margin: 0.6mm 0 0; font-weight: 800; line-height: ${T.leading.display}; letter-spacing: ${T.tracking.display}; color: ${c['on-deep']}; }
+.tvb-chapter-title.m { font-size: ${T.size['display-s']}; }
+.tvb-chapter-title.s { font-size: 21pt; }
+.tvb-chapter-meta {
+  margin: 2.6mm 0 0; display: flex; align-items: center; gap: 2mm;
+  font-size: ${T.size.meta}; font-weight: 700; letter-spacing: ${T.tracking.caps}; text-transform: uppercase;
+  color: ${c['on-deep-muted']};
+}
+.tvb-chapter-figures {
+  margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm;
+  border-top: ${T.line.hair} solid ${c['on-deep-muted']}; padding-top: 3mm;
+}
+.tvb-chapter-figures > div { display: flex; flex-direction: column; gap: 0.8mm; }
+.tvb-chapter-figures .v { font-size: ${T.size.figure}; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.tvb-chapter-figures .l {
+  font-size: ${T.size.kicker}; font-weight: 700; letter-spacing: ${T.tracking.caps};
+  text-transform: uppercase; color: ${c['on-deep-muted']};
+}
+.tvb-chapter-map { position: absolute; display: block; }
 .tvb-imprint { position: absolute; font-size: 6.2pt; line-height: 1.4; color: ${c.muted}; }
 `;
 

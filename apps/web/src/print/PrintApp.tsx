@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { emojiToHex, getFormat, mediaIndex, pageSizeMm, type Book, type TripDetail } from '@tvb/core';
 import { BOOK_CSS, BookPage, mm, pageCss, type ImageRequest, type RenderContext } from '@tvb/render';
 import '@tvb/render/fonts';
-import { apiUrl, getJson } from '../api.ts';
+import { apiUrl, flagUrl, getJson } from '../api.ts';
 
 type Params = { bookId: string; from: number; to: number; sheet: boolean };
 
@@ -72,6 +72,7 @@ function makeContext(bookId: string, trip: TripDetail, sheet: boolean): RenderCo
     },
     emojiUrl: (emoji: string) => `/api/emoji/${emojiToHex(emoji)}.png`,
     assetUrl: (file: string) => `/api/books/${encodeURIComponent(bookId)}/assets/${encodeURIComponent(file)}`,
+    flagUrl,
   };
 }
 
