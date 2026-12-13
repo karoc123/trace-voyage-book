@@ -285,12 +285,13 @@ const SpreadCard = memo(function SpreadCard({
         {pair.map((index, k) => {
           if (index === null) return <div key={k} className="nopage" style={{ width: w, height: h }} />;
           const issue = issues.get(index);
+          const manual = book.pages[index]?.manual;
           return (
             <button
               key={k}
               className="pagebtn"
               style={{ width: w, height: h }}
-              aria-label={`Seite ${index + 1} bearbeiten`}
+              aria-label={`Seite ${index + 1} bearbeiten${manual ? ' (von Hand angepasst)' : ''}`}
               data-page-index={index}
               onClick={() => onOpen(index)}
             >
@@ -300,6 +301,7 @@ const SpreadCard = memo(function SpreadCard({
                   <Icon name="warn" small /> {Math.round(issue.dpi)} dpi
                 </span>
               )}
+              {manual && <ManualBadge />}
             </button>
           );
         })}
@@ -312,3 +314,18 @@ const SpreadCard = memo(function SpreadCard({
     </div>
   );
 });
+
+/** Stift an Seiten, die von Hand angepasst wurden (`manual`): Neusetzen des Eintrags ersetzt sie. */
+export function ManualBadge({ inline = false }: { inline?: boolean }) {
+  return (
+    <span
+      className={inline ? 'manualbadge inline' : 'manualbadge'}
+      role="img"
+      aria-label="Von Hand angepasst"
+      title="Von Hand angepasst"
+      data-testid="manual-badge"
+    >
+      <Icon name="pen" small />
+    </span>
+  );
+}

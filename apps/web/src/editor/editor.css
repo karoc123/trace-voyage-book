@@ -1591,3 +1591,180 @@ button,
   align-items: center;
   gap: 4px;
 }
+
+/* ---------------------------------------------------------------- Handarbeit, Vorschauen, Menü */
+
+/* Stift an von Hand angepassten Seiten (Übersicht und Seiten-Chip) */
+.manualbadge {
+  position: absolute;
+  z-index: 2;
+  right: 5px;
+  top: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--ui-soft);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+}
+.manualbadge .ui-icon.s svg {
+  width: 13px;
+  height: 13px;
+}
+.manualbadge.inline {
+  position: static;
+  width: 18px;
+  height: 18px;
+  margin-left: -2px;
+  background: var(--ui-bg);
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+/* Rückfrage vor dem Neusetzen */
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(30 22 14 / 0.38);
+}
+.sheet-ui.confirm {
+  position: relative;
+  width: 100%;
+  padding-bottom: max(22px, env(safe-area-inset-bottom));
+}
+.sheet-ui.confirm h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.sheet-ui.confirm .hint {
+  font-size: 14px;
+}
+
+/* Layout-Vorschau mit Bildern */
+.alt .mini b {
+  overflow: hidden;
+}
+.alt .mini b img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hint.fewer {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.hint.fewer p {
+  margin: 0;
+}
+.fewerthumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #ddd;
+}
+.hint.growth {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ui-warn-bg);
+  color: #8a5200;
+}
+.hint.growth b {
+  color: inherit;
+}
+.hint.growth .ui-icon {
+  vertical-align: -3px;
+}
+
+/* Bildstreifen: Foto und Seitensprung als getrennte Tap-Ziele */
+.photo {
+  position: relative;
+}
+.photo .photobtn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  text-align: center;
+  font-weight: inherit;
+}
+.photo .pagejump {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  min-width: 40px;
+  height: 34px;
+  padding: 5px 5px 0 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+.photo .pagejump .mark.pageref {
+  position: static;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+/* Bilder-Reiter: Primäraktion und „…“ in einer Zeile */
+.actions.toolbar {
+  flex-wrap: nowrap;
+}
+.actions.toolbar > .btn {
+  flex: 1;
+}
+.moremenu {
+  position: relative;
+  flex: none;
+}
+.btn.more {
+  width: var(--ui-hit);
+  padding: 0;
+  justify-content: center;
+}
+.btn.more svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+.menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 10;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  box-shadow: 0 10px 30px rgb(40 30 20 / 0.22);
+  display: flex;
+  flex-direction: column;
+}
+.menu [role='menuitem'] {
+  height: var(--ui-hit);
+  padding: 0 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+}
+.menu [role='menuitem']:not(:disabled):hover,
+.menu [role='menuitem']:focus-visible {
+  background: var(--ui-bg);
+}
+.menu [role='menuitem'].danger {
+  color: #b3261e;
+}

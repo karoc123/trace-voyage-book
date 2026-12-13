@@ -51,7 +51,8 @@ import {
   type SlotGeom,
 } from './geometry.ts';
 import { Icon } from './icons.tsx';
-import { rememberPage } from './Overview.tsx';
+import { MoreMenu, type MenuItem } from './Menu.tsx';
+import { ManualBadge, rememberPage } from './Overview.tsx';
 import { altNames, dayOnly, pageTitle, sideLabel, spreadIndexOf, spreadsOf } from './overview.ts';
 import { ScaledPage, thumbUrl, trimRectPx, useScreenContext } from './PageView.tsx';
 import { AppBar, SaveBanner, SaveLabel, Toast, UndoRedo } from './Shell.tsx';
@@ -121,14 +122,29 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const pxPerMm = Math.max(0.1, Math.min((stage.w - 24) / (cols * format.trimMm.w), (stage.h - 16) / format.trimMm.h));
   const renderCtx = useScreenContext(book.id, trip, media, pxPerMm);
 
+  /** Zu einer anderen Seite des Buches wechseln (Blättern, Doppelseite, Sprung aus dem Bildstreifen). */
+  const openPage = (target: number) => {
+    const next = book.pages[Math.min(book.pages.length - 1, Math.max(0, target))];
+    if (next && next.id !== pageId) navigate(paths.page(book.id, next.id), { replace: true });
+    return next;
+  };
+
   const go = (delta: number) => {
     let target = index + delta;
     if (view === 'spread') {
       const s = Math.min(spreads.length - 1, Math.max(0, spreadIndexOf(index) + Math.sign(delta)));
       target = spreads[s]![0] ?? spreads[s]![1] ?? index;
     }
-    const next = book.pages[Math.min(book.pages.length - 1, Math.max(0, target))];
-    if (next && next.id !== pageId) navigate(paths.page(book.id, next.id), { replace: true });
+    openPage(target);
+  };
+
+  /** Zur Seite springen, auf der ein Bild liegt, und seinen Platz dort wählen. */
+  const jumpToMedia = (target: number, media: string) => {
+    const next = openPage(target);
+    if (!next) return;
+    const slot = Object.entries(next.slots).find(([, s]) => s.type === 'image' && s.media === media)?.[0] ?? null;
+    setPicked(null);
+    setSel({ page: next.id, slot, crop: null });
   };
 
   const bindSwipe = useDrag(
@@ -196,6 +212,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
         </div>
         <span className="chip" data-testid="page-chip">
           {index + 1} · {sideLabel(index)}
+          {page.manual && <ManualBadge inline />}
         </span>
       </div>
       <SaveBanner />
@@ -250,7 +267,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
                         className="slothit other"
                         style={{ inset: 0 }}
                         aria-label={`Seite ${i + 1} öffnen`}
-                        onClick={() => navigate(paths.page(book.id, book.pages[i]!.id), { replace: true })}
+                        onClick={() => openPage(i)}
                       />
                     )}
                   </ScaledPage>
@@ -307,6 +324,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
                   ctx={ctx}
                   pageIndex={index}
                   prefer={slots.find((g) => g.slotId === selected)?.media ?? undefined}
+                  onImagesTab={() => setTab('images')}
                 />
               )}
               {tab === 'images' && (
@@ -320,7 +338,11 @@ export function PageEditor({ pageId }: { pageId: string }) {
                   setPicked={setPicked}
                   selected={selected}
                   setSelected={setSelected}
-                  onCrop={(slotId) => setCropSlot(slotId)}
+                  onCrop={(slotId) => {
+                    setPicked(null);
+                    setSel({ page: pageId, slot: slotId, crop: slotId });
+                  }}
+                  onJump={jumpToMedia}
                 />
               )}
               {tab === 'entry' && <EntryTab book={book} trip={trip} ctx={ctx} pageIndex={index} />}
@@ -363,7 +385,14 @@ function isCurrent(book: Book, pageIndex: number, alt: PageAlternative) {
   });
 }
 
-function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?: string | undefined }) {
+function LayoutTab({
+  book,
+  trip,
+  ctx,
+  pageIndex,
+  prefer,
+  onImagesTab,
+}: TabProps & { prefer?: string | undefined; onImagesTab: () => void }) {
   const page = book.pages[pageIndex]!;
   const media = useEditor((s) => s.media);
   const alts = useMemo(
@@ -379,6 +408,23 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
   );
   const format = getFormat(book.formatId);
   if (alts.length === 0) {
+    // Tagesauftakt oder Bildseite eines Eintrags: mehr Bilder gibt es über den Reiter „Bilder“.
+    const pullable = !!page.entryId && (page.layoutId === 'auto-day' || page.layoutId === 'auto-photos');
+    if (pullable) {
+      return (
+        <>
+          <p className="hint" data-testid="fixed-hint">
+            <b>Keine anderen Layouts</b> für die Bilder dieser Seite. Mehr Bilder: im Reiter „Bilder“ ein Bild wählen
+            und „Auf diese Seite holen“.
+          </p>
+          <div className="actions">
+            <button className="btn ghost" onClick={onImagesTab}>
+              <Icon name="image" small /> Zu den Bildern
+            </button>
+          </div>
+        </>
+      );
+    }
     return (
       <p className="hint">
         <b>Feste Seite.</b> Für diese Seite gibt es keine Layout-Alternativen.{' '}
@@ -391,6 +437,7 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
   const fewerNames = fewer ? altNames(fewer.alternatives) : [];
   const targetPage = fewer?.target.kind === 'page' ? fewer.target.pageId : undefined;
   const targetIndex = targetPage ? book.pages.findIndex((p) => p.id === targetPage) : -1;
+  const mini = { format, page, tripId: trip.id, focal: focalOf(book, media), others };
   return (
     <>
       <p className="hint">
@@ -415,7 +462,7 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
               aria-pressed={on}
               onClick={() => run(chooseAlternative(page.id, alt, names[k]))}
             >
-              <MiniPage format={format} alt={alt} others={others} />
+              <MiniPage {...mini} alt={alt} />
               {names[k]}
               {on && <span className="now">aktuell</span>}
               {!on && alt.worstDpi < format.dpiWarn && <span className="now warn">{Math.round(alt.worstDpi)} dpi</span>}
@@ -425,18 +472,39 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
       </div>
       {fewer && (
         <>
-          <p className="hint fewer" data-testid="fewer-hint">
-            <b>Ein Bild weniger · {fewer.count === 1 ? '1 Bild' : `${fewer.count} Bilder`}.</b> „
-            {mediaLabel(trip, media, fewer.media)}“{' '}
-            {fewer.target.kind === 'page'
-              ? `rückt auf Seite ${targetIndex + 1}, die neu aufgeteilt wird.`
-              : fewer.target.kind === 'new'
-                ? 'kommt auf eine neue Bildseite direkt danach.'
-                : 'fällt hier weg und bleibt auf seiner Eintragsseite.'}{' '}
-            {prefer && prefer === fewer.media
-              ? '(im Reiter „Bilder“ gewählt)'
-              : 'Anderes Bild: im Reiter „Bilder“ einen Platz antippen.'}
-          </p>
+          <div className="hint fewer" data-testid="fewer-hint">
+            <img
+              className="fewerthumb"
+              src={thumbUrl(trip.id, fewer.media, 160)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              style={{ objectPosition: focalCss(focalOf(book, media)(fewer.media)) }}
+            />
+            <p>
+              <b>Ein Bild weniger · {fewer.count === 1 ? '1 Bild' : `${fewer.count} Bilder`}.</b> „
+              {mediaLabel(trip, media, fewer.media)}“{' '}
+              {fewer.target.kind === 'page'
+                ? `rückt auf Seite ${targetIndex + 1}, die neu aufgeteilt wird.`
+                : fewer.target.kind === 'new'
+                  ? 'kommt auf eine neue Bildseite direkt danach.'
+                  : 'fällt hier weg und bleibt auf seiner Eintragsseite.'}{' '}
+              {prefer && prefer === fewer.media
+                ? '(im Reiter „Bilder“ gewählt)'
+                : 'Anderes Bild: im Reiter „Bilder“ einen Platz antippen.'}
+            </p>
+          </div>
+          {fewer.target.kind === 'new' && fewer.pages > book.pages.length && (
+            <p className="hint growth" data-testid="fewer-growth">
+              <Icon name="warn" small /> <b>Neue Seite nötig</b> – das Buch wächst von {book.pages.length} auf{' '}
+              {fewer.pages} Seiten (Vielfaches von {format.pageMultiple}); die Füllseiten kannst du frei nutzen.
+            </p>
+          )}
+          {fewer.target.kind === 'new' && fewer.pages === book.pages.length && (
+            <p className="hint" data-testid="fewer-growth">
+              Die neue Seite ersetzt eine Füllseite vor dem Schluss; das Buch bleibt bei {book.pages.length} Seiten.
+            </p>
+          )}
           <div className="carousel" data-testid="fewer-alternatives">
             {fewer.alternatives.map((alt, k) => (
               <button
@@ -444,7 +512,7 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
                 className="alt"
                 onClick={() => run(dropImage(ctx, page.id, fewer, alt, fewerNames[k]))}
               >
-                <MiniPage format={format} alt={alt} others={others} />
+                <MiniPage {...mini} alt={alt} />
                 {fewerNames[k]}
                 {alt.worstDpi < format.dpiWarn && <span className="now warn">{Math.round(alt.worstDpi)} dpi</span>}
               </button>
@@ -456,12 +524,31 @@ function LayoutTab({ book, trip, ctx, pageIndex, prefer }: TabProps & { prefer?:
   );
 }
 
+type Focal = { x: number; y: number };
+
+/** Fokuspunkt eines Bildes: im Buch gesetzt, sonst aus den Reisedaten. */
+function focalOf(book: Book, media: ReadonlyMap<string, MediaItem>) {
+  return (key: string): Focal => book.media[key]?.focal ?? media.get(key)?.focal ?? { x: 0.5, y: 0.5 };
+}
+
+const focalCss = (f: Focal) => `${Math.round(f.x * 100)}% ${Math.round(f.y * 100)}%`;
+
+/**
+ * Vorschau eines Layouts: Rahmen mit Thumbnails der Bilder (kleinste Ableitung, wie im Bildstreifen,
+ * damit der Browser-Cache greift), Kopf und Text als Striche.
+ */
 function MiniPage({
   format,
+  page,
+  tripId,
+  focal,
   alt,
   others,
 }: {
   format: ReturnType<typeof getFormat>;
+  page: Book['pages'][number];
+  tripId: string;
+  focal: (key: string) => Focal;
   alt: PageAlternative;
   others: SlotGeom[];
 }) {
@@ -477,9 +564,23 @@ function MiniPage({
           style={trimRectPx(format, g.frame, k)}
         />
       ))}
-      {Object.entries(alt.frames).map(([id, f], i) => (
-        <b key={id} className={colors[i % 3]} style={trimRectPx(format, f, k)} />
-      ))}
+      {Object.entries(alt.frames).map(([id, f], i) => {
+        const slot = page.slots[id];
+        const key = slot?.type === 'image' ? slot.media : undefined;
+        return (
+          <b key={id} className={colors[i % 3]} style={trimRectPx(format, f, k)}>
+            {key && (
+              <img
+                src={thumbUrl(tripId, key, 160)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                style={{ objectPosition: focalCss(focal(key)) }}
+              />
+            )}
+          </b>
+        );
+      })}
     </span>
   );
 }
@@ -493,6 +594,8 @@ type ImagesProps = TabProps & {
   selected: string | null;
   setSelected: (s: string | null) => void;
   onCrop: (slotId: string) => void;
+  /** Zur Seite `index` springen und dort den Platz des Bildes wählen. */
+  onJump: (index: number, media: string) => void;
 };
 
 function ImagesTab({
@@ -506,6 +609,7 @@ function ImagesTab({
   selected,
   setSelected,
   onCrop,
+  onJump,
 }: ImagesProps) {
   const page = book.pages[pageIndex]!;
   const entry = page.entryId ? trip.entries.find((e) => e.id === page.entryId) : undefined;
@@ -573,6 +677,66 @@ function ImagesTab({
     hint = <>Tippe ein Bild und dann einen Platz in der Seite. Ein Platz allein öffnet Ausschnitt und Entfernen.</>;
   }
 
+  // Aktionen: eine Primäraktion je nach Lage, der Rest im „…“-Menü (passt am Handy in eine Zeile).
+  // Ausschnitt: gewählter Platz, sonst der Platz des gewählten Bildes auf dieser Seite.
+  const cropGeom = selGeom?.media ? selGeom : picked ? slots.find((g) => g.media === picked) : undefined;
+  const crop: MenuItem = {
+    label: 'Ausschnitt',
+    icon: 'crop',
+    disabled: !cropGeom,
+    onSelect: () => cropGeom && onCrop(cropGeom.slotId),
+  };
+  const hero: MenuItem | null = entry
+    ? {
+        label: 'Hauptbild',
+        icon: 'star',
+        disabled: !focus || state?.heroMedia === focus,
+        onSelect: () => focus && run(setHero(ctx, entry.id, focus)),
+      }
+    : null;
+  const restore: MenuItem | null =
+    entry && focusExcluded
+      ? {
+          label: 'Wiederherstellen',
+          icon: 'restore',
+          onSelect: () => {
+            if (!focus) return;
+            run(includeMedia(ctx, entry.id, focus));
+            setPicked(null);
+          },
+        }
+      : null;
+  const remove: MenuItem | null =
+    entry && !focusExcluded
+      ? {
+          label: 'Entfernen',
+          icon: 'trash',
+          danger: true,
+          disabled: !focus,
+          onSelect: () => {
+            if (!focus) return;
+            run(excludeMedia(ctx, entry.id, focus));
+            setPicked(null);
+            setSelected(null);
+          },
+        }
+      : null;
+  const pullItem: MenuItem | null =
+    pullTarget && pull
+      ? {
+          label: 'Auf diese Seite holen',
+          icon: 'plus',
+          disabled: !pull.ok,
+          onSelect: () => {
+            if (!pull.ok) return;
+            run(pullImage(ctx, page.id, pullTarget));
+            setPicked(null);
+          },
+        }
+      : null;
+  const primary = pullItem ?? restore ?? crop;
+  const more = [crop, hero, restore, remove].filter((i): i is MenuItem => !!i && i !== primary);
+
   return (
     <>
       <p className="hint">{hint}</p>
@@ -583,97 +747,60 @@ function ImagesTab({
           const cls = ['photo', onPage.has(key) && 'here', picked === key && 'picked', excluded && 'removed']
             .filter(Boolean)
             .join(' ');
+          const jump = !excluded && !onPage.has(key) && where !== undefined;
           return (
-            <button
-              key={key}
-              className={cls}
-              aria-pressed={picked === key}
-              data-media={key}
-              onClick={() => onPhoto(key)}
-            >
-              <span className="pic">
-                <img src={thumbUrl(trip.id, key, 160)} alt="" loading="lazy" decoding="async" />
-                {excluded ? (
-                  <span className="mark restore" title="Wiederherstellen">
-                    <svg viewBox="0 0 24 24">
-                      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
-                      <path d="M4.5 4v4h4" />
-                    </svg>
-                  </span>
-                ) : onPage.has(key) ? (
-                  <span className="mark">
-                    <svg viewBox="0 0 24 24">
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
-                  </span>
-                ) : where !== undefined ? (
+            <div key={key} className={cls} data-media={key}>
+              <button className="photobtn" aria-pressed={picked === key} onClick={() => onPhoto(key)}>
+                <span className="pic">
+                  <img src={thumbUrl(trip.id, key, 160)} alt="" loading="lazy" decoding="async" />
+                  {excluded ? (
+                    <span className="mark restore" title="Ausgeschlossen">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+                        <path d="M4.5 4v4h4" />
+                      </svg>
+                    </span>
+                  ) : onPage.has(key) ? (
+                    <span className="mark">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    </span>
+                  ) : null}
+                </span>
+                <span className="photolabel">
+                  {state?.heroMedia === key ? '★ ' : ''}
+                  {label(key, i)}
+                </span>
+              </button>
+              {jump && (
+                <button
+                  className="pagejump"
+                  aria-label={`Zu Seite ${where + 1} springen`}
+                  title={`Zu Seite ${where + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onJump(where, key);
+                  }}
+                >
                   <span className="mark pageref">S. {where + 1}</span>
-                ) : null}
-              </span>
-              <span className="photolabel">
-                {state?.heroMedia === key ? '★ ' : ''}
-                {label(key, i)}
-              </span>
-            </button>
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
-      <div className="actions">
-        <button className="btn ghost" disabled={!selGeom?.media} onClick={() => selGeom && onCrop(selGeom.slotId)}>
-          <Icon name="crop" small /> Ausschnitt
+      <div className="actions toolbar">
+        <button
+          className="btn primary"
+          data-testid={primary === pullItem ? 'pull-image' : undefined}
+          disabled={primary.disabled}
+          onClick={primary.onSelect}
+        >
+          <Icon name={primary.icon} small /> {primary.label}
         </button>
-        {entry && (
-          <button
-            className="btn ghost"
-            disabled={!focus || state?.heroMedia === focus}
-            onClick={() => focus && run(setHero(ctx, entry.id, focus))}
-          >
-            <Icon name="star" small /> Hauptbild
-          </button>
-        )}
-        {entry && focusExcluded && (
-          <button
-            className="btn ghost"
-            onClick={() => {
-              if (!focus) return;
-              run(includeMedia(ctx, entry.id, focus));
-              setPicked(null);
-            }}
-          >
-            <Icon name="restore" small /> Wiederherstellen
-          </button>
-        )}
-        {entry && !focusExcluded && (
-          <button
-            className="btn ghost"
-            disabled={!focus}
-            onClick={() => {
-              if (!focus) return;
-              run(excludeMedia(ctx, entry.id, focus));
-              setPicked(null);
-              setSelected(null);
-            }}
-          >
-            <Icon name="trash" small /> Entfernen
-          </button>
-        )}
+        {more.length > 0 && <MoreMenu items={more} />}
       </div>
-      {pullTarget && pull && (
-        <div className="actions">
-          <button
-            className="btn primary"
-            data-testid="pull-image"
-            disabled={!pull.ok}
-            onClick={() => {
-              if (!pull.ok) return;
-              run(pullImage(ctx, page.id, pullTarget));
-              setPicked(null);
-            }}
-          >
-            <Icon name="plus" small /> Auf diese Seite holen
-          </button>
-        </div>
-      )}
       {pull && !pull.ok && <p className="hint pullhint">{pull.reason}</p>}
     </>
   );

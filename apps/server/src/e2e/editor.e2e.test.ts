@@ -448,6 +448,68 @@ describe('Editor am Handy', () => {
         .poll(() => page.getByTestId('save-state').first().getAttribute('data-state'), { timeout: 10_000 })
         .toBe('saved');
       await shot(page, '22-bild-geholt');
+
+      // Von Hand angepasst: Stift am Seiten-Chip.
+      await page.getByTestId('page-chip').getByTestId('manual-badge').waitFor();
+
+      // „…“-Menü: Bild dieser Seite wählen, Primäraktion „Ausschnitt“, Nebenaktionen im Menü.
+      const here = page.getByTestId('photos').locator('.photo.here').first();
+      const hereMedia = await here.getAttribute('data-media');
+      await here.locator('.photobtn').tap();
+      await expect.poll(() => page.locator('.actions.toolbar .btn.primary').textContent()).toMatch(/Ausschnitt/);
+      const more = page.getByTestId('more-menu');
+      const menu = page.getByRole('menu');
+      await more.tap();
+      await menu.waitFor();
+      expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
+        expect.stringMatching(/Hauptbild/),
+        expect.stringMatching(/Entfernen/),
+      ]);
+      await shot(page, '23-menue');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => menu.count()).toBe(0);
+      await expect
+        .poll(() => page.evaluate<string | null>('document.activeElement?.dataset.testid ?? null'))
+        .toBe('more-menu');
+      // Tastatur: Pfeil öffnet, Klick außerhalb schließt.
+      await page.keyboard.press('ArrowDown');
+      await menu.waitFor();
+      await page.locator('.sheet-ui .hint').first().tap();
+      await expect.poll(() => menu.count()).toBe(0);
+
+      // Entfernen setzt den Eintrag neu: Rückfrage, Abbrechen ändert nichts.
+      const slotsBefore = await onPage();
+      await more.tap();
+      await menu.getByRole('menuitem', { name: /Entfernen/ }).tap();
+      const confirm = page.getByTestId('relayout-confirm');
+      await confirm.waitFor();
+      expect(await confirm.textContent()).toMatch(/von dir angepasste Seiten? dieses Eintrags/);
+      await shot(page, '24-rueckfrage');
+      await confirm.getByRole('button', { name: 'Abbrechen' }).tap();
+      await expect.poll(() => confirm.count()).toBe(0);
+      expect(await onPage()).toEqual(slotsBefore);
+      const herePhoto = page.getByTestId('photos').locator(`.photo[data-media="${hereMedia}"]`);
+      expect(await herePhoto.getAttribute('class')).not.toMatch(/\bremoved\b/);
+      expect(await page.getByRole('button', { name: 'Wiederholen' }).first().isDisabled()).toBe(true);
+
+      // „S. n“ im Bildstreifen springt zur Seite des Bildes.
+      const jumpBtn = page.getByTestId('photos').locator('.pagejump').first();
+      const jumpLabel = (await jumpBtn.getAttribute('aria-label')) ?? '';
+      const targetNo = /Seite (\d+)/.exec(jumpLabel)?.[1];
+      expect(targetNo).toBeTruthy();
+      const box = await jumpBtn.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(32);
+      expect(box!.height).toBeGreaterThanOrEqual(32);
+      await jumpBtn.tap();
+      await expect.poll(() => page.getByTestId('page-chip').textContent()).toMatch(new RegExp(`^${targetNo} ·`));
+      await expect.poll(() => page.locator('.slothit.target').count()).toBe(1);
+      await shot(page, '25-seitensprung');
+
+      // Übersicht: Stift an den angepassten Seiten.
+      await page.goBack();
+      await page.getByTestId('overview').waitFor();
+      await expect.poll(() => page.locator('.pagebtn [data-testid="manual-badge"]').count()).toBeGreaterThan(0);
+      await shot(page, '26-uebersicht-angepasst');
       expect(errors).toEqual([]);
     } finally {
       await context.close();

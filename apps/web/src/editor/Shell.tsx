@@ -1,7 +1,7 @@
 // Rahmen des Buch-Editors: lädt das Buch, zeigt Konflikt- und Fehlerbanner, Toast mit Undo,
 // sichert beim Verlassen (beforeunload / visibilitychange) und verteilt auf die Ansichten.
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { DEFAULT_ACCENT } from '@tvb/render';
 import { navigate, paths, type Route } from '../router.tsx';
 import { BackupsView } from './BackupsView.tsx';
@@ -85,6 +85,7 @@ export function EditorShell({ route }: { route: BookRoute }) {
   return (
     <div className="app" style={style} data-testid="editor">
       {body}
+      <RelayoutConfirm />
     </div>
   );
 }
@@ -264,5 +265,69 @@ export function BottomNav({ bookId, active }: { bookId: string; active: 'pages' 
       {item('cover', paths.cover(bookId), 'cover', 'Cover')}
       {item('export', paths.exportView(bookId), 'export', 'Export')}
     </nav>
+  );
+}
+
+/**
+ * Rückfrage, bevor ein Befehl von Hand angepasste Seiten eines Eintrags neu setzt (Gewicht,
+ * Hauptbild, Bild entfernen, Text …). Der Store hält den Befehl zurück (`pending`).
+ */
+export function RelayoutConfirm() {
+  const pending = useEditor((s) => s.pending);
+  const confirm = useEditor((s) => s.confirmPending);
+  const cancel = useEditor((s) => s.cancelPending);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!pending) return;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus();
+    return () => back?.focus();
+  }, [pending]);
+  if (!pending) return null;
+  const n = pending.manualPages;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancel();
+    } else if (e.key === 'Tab') {
+      // Fokus bleibt in der Rückfrage.
+      e.preventDefault();
+      (document.activeElement === cancelRef.current ? okRef : cancelRef).current?.focus();
+    }
+  };
+  return (
+    <div className="scrim" onClick={cancel} data-testid="relayout-confirm">
+      <section
+        className="sheet-ui confirm"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="relayout-title"
+        aria-describedby="relayout-text"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={onKey}
+      >
+        <div className="handle" />
+        <div className="sheet-body">
+          <h2 id="relayout-title">Eintrag neu setzen?</h2>
+          <p id="relayout-text" className="hint">
+            <b>
+              {n === 1
+                ? '1 von dir angepasste Seite dieses Eintrags wird neu gesetzt.'
+                : `${n} von dir angepasste Seiten dieses Eintrags werden neu gesetzt.`}
+            </b>{' '}
+            Bildwahl, Layouts und Ausschnitte gehen dabei verloren.
+          </p>
+          <div className="actions">
+            <button ref={cancelRef} className="btn ghost" onClick={cancel}>
+              Abbrechen
+            </button>
+            <button ref={okRef} className="btn primary" onClick={() => confirm()} data-testid="relayout-ok">
+              Neu setzen
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }

@@ -340,4 +340,50 @@ describe('Editor-Store', () => {
     expect(store.getState().save).toMatchObject({ state: 'saved', etag: '"e3"' });
     store.getState().close();
   });
+
+  it('fragt nach, bevor von Hand angepasste Seiten neu gesetzt werden', async () => {
+    const store = createEditorStore({
+      api: {
+        book: () => Promise.resolve({ book: testBook(), etag: '"e1"' }),
+        trip: () => Promise.resolve(testTrip),
+        layoutContext: () => Promise.resolve({ assets: {}, fonts: null }),
+        saveBook: () => Promise.resolve({ status: 'saved', etag: '"e2"' }),
+      },
+      autosave: { delayMs: 60_000 },
+    });
+    await store.getState().open('testbuch01');
+    const { book } = store.getState();
+    const target = imageSlots(book!).find((s) => s.page.entryId)!;
+    const entryId = target.page.entryId!;
+    const other = imageSlots(book!).find((s) => s.page.entryId === entryId && s.media !== target.media)!;
+    const weight = book!.entries[entryId]!.weight === 'generous' ? 'compact' : 'generous';
+
+    // Ohne manuelle Seiten: keine Rückfrage
+    expect(store.getState().run(setReviewed(entryId, true))).toBe(true);
+    const plainCtx: EditorContext = { trip: testTrip, layout: {} };
+    // Bild tauschen macht Seiten manuell
+    expect(store.getState().run(placeImage(target.page.id, target.id, other.media))).toBe(true);
+    const manualBook = store.getState().book!;
+    const manual = manualBook.pages.filter((p) => p.entryId === entryId && p.manual).length;
+    expect(manual).toBeGreaterThan(0);
+
+    // Gewicht ändern: zurückgehalten, Buch unverändert
+    expect(store.getState().run(setWeight(plainCtx, entryId, weight))).toBe(false);
+    expect(store.getState().pending).toMatchObject({ manualPages: manual });
+    expect(store.getState().book).toBe(manualBook);
+    store.getState().cancelPending();
+    expect(store.getState().pending).toBeNull();
+    expect(store.getState().book).toBe(manualBook);
+
+    // Bestätigt: neu gesetzt, ein Undo-Schritt
+    store.getState().run(setWeight(plainCtx, entryId, weight));
+    expect(store.getState().confirmPending()).toBe(true);
+    expect(store.getState().pending).toBeNull();
+    const after = store.getState().book!;
+    expect(after.entries[entryId]!.weight).toBe(weight);
+    expect(after.pages.some((p) => p.entryId === entryId && p.manual)).toBe(false);
+    store.getState().undo();
+    expect(store.getState().book!.entries[entryId]!.weight).not.toBe(weight);
+    store.getState().close();
+  });
 });

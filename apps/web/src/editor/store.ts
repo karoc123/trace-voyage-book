@@ -4,6 +4,7 @@
 import { createStore } from 'zustand/vanilla';
 import {
   layoutOptionsFromContext,
+  manualEntryPages,
   mediaIndex,
   type Book,
   type BookOptions,
@@ -17,6 +18,11 @@ import type { Command, EditorContext } from './commands.ts';
 import { closeGroup, commit, EMPTY_HISTORY, redo, undo, type History } from './history.ts';
 
 export type Toast = { id: number; text: string; undo: boolean };
+
+type RunOptions = { toast?: boolean };
+
+/** Befehl, der vor dem Ausführen bestätigt werden muss: er setzt `manual` von Hand angepasste Seiten neu. */
+export type PendingCommand = { cmd: Command; opts: RunOptions; manualPages: number };
 
 /** Optionen, nach denen die Karten-Dateien gezeichnet werden (Server: `mapAssets`). */
 export const mapOptionsKey = (o: BookOptions) =>
@@ -46,8 +52,18 @@ export type EditorState = {
   assetVersion: number;
 
   open: (bookId: string) => Promise<void>;
-  /** Führt einen Befehl aus; `false`, wenn er nichts geändert hat. */
-  run: (cmd: Command, opts?: { toast?: boolean }) => boolean;
+  /** Wartet auf Bestätigung (siehe `run`); die Rückfrage zeigt `RelayoutConfirm`. */
+  pending: PendingCommand | null;
+
+  /**
+   * Führt einen Befehl aus; `false`, wenn er nichts geändert hat. Setzt der Befehl einen Eintrag
+   * mit von Hand angepassten Seiten neu, wird er erst nach `confirmPending` ausgeführt (`false`).
+   */
+  run: (cmd: Command, opts?: RunOptions) => boolean;
+  /** Zurückgehaltenen Befehl ausführen. */
+  confirmPending: () => boolean;
+  /** Zurückgehaltenen Befehl verwerfen. */
+  cancelPending: () => void;
   undo: () => void;
   redo: () => void;
   /** Ende einer Geste: die nächste Änderung wird ein eigener Undo-Schritt. */
@@ -83,6 +99,16 @@ export function createEditorStore(deps: EditorStoreDeps) {
       saver?.change(book);
     };
 
+    const runNow = (cmd: Command, opts: RunOptions) => {
+      const { book, history } = get();
+      if (!book) return false;
+      const step = commit(book, history, cmd.label, cmd.recipe, cmd.group);
+      if (!step) return false;
+      const toast = opts.toast === false ? get().toast : { id: ++toastId, text: cmd.label, undo: true };
+      apply(step.book, step.history, toast);
+      return true;
+    };
+
     return {
       status: 'idle',
       error: null,
@@ -102,7 +128,16 @@ export function createEditorStore(deps: EditorStoreDeps) {
         const seq = ++openSeq;
         saver?.dispose();
         saver = null;
-        set({ status: 'loading', bookId, error: null, book: null, trip: null, ctx: null, history: EMPTY_HISTORY });
+        set({
+          status: 'loading',
+          bookId,
+          error: null,
+          book: null,
+          trip: null,
+          ctx: null,
+          history: EMPTY_HISTORY,
+          pending: null,
+        });
         try {
           const [{ book, etag }, layoutCtx] = await Promise.all([
             deps.api.book(bookId),
@@ -136,15 +171,26 @@ export function createEditorStore(deps: EditorStoreDeps) {
         }
       },
 
+      pending: null,
+
       run: (cmd, opts = {}) => {
-        const { book, history } = get();
+        const { book } = get();
         if (!book) return false;
-        const step = commit(book, history, cmd.label, cmd.recipe, cmd.group);
-        if (!step) return false;
-        const toast = opts.toast === false ? get().toast : { id: ++toastId, text: cmd.label, undo: true };
-        apply(step.book, step.history, toast);
-        return true;
+        const manualPages = cmd.relayoutEntry ? manualEntryPages(book, cmd.relayoutEntry) : 0;
+        if (manualPages > 0) {
+          set({ pending: { cmd, opts, manualPages } });
+          return false;
+        }
+        return runNow(cmd, opts);
       },
+
+      confirmPending: () => {
+        const p = get().pending;
+        set({ pending: null });
+        return p ? runNow(p.cmd, p.opts) : false;
+      },
+
+      cancelPending: () => set({ pending: null }),
 
       undo: () => {
         const { book, history } = get();
@@ -167,6 +213,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
         set({
           book,
           history: EMPTY_HISTORY,
+          pending: null,
           save: { state: 'saved', etag },
           toast: toast ? { id: ++toastId, text: toast, undo: false } : null,
         });
@@ -197,7 +244,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
         saver?.dispose();
         saver = null;
         openSeq++;
-        set({ status: 'idle', bookId: null, book: null, trip: null, ctx: null, history: EMPTY_HISTORY });
+        set({ status: 'idle', bookId: null, book: null, trip: null, ctx: null, history: EMPTY_HISTORY, pending: null });
       },
     };
   });

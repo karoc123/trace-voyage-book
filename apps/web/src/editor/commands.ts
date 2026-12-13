@@ -30,7 +30,16 @@ import type { Recipe } from './history.ts';
 
 export type EditorContext = { trip: TripDetail; layout: LayoutOptions };
 
-export type Command = { label: string; recipe: Recipe; group?: string };
+export type Command = {
+  label: string;
+  recipe: Recipe;
+  group?: string;
+  /**
+   * Eintrag, dessen Seiten der Befehl neu setzt (`relayoutEntry`). Sind davon Seiten von Hand
+   * angepasst, fragt der Store vor dem Ausführen nach (`EditorState.pending`).
+   */
+  relayoutEntry?: string;
+};
 
 const snapshot = (draft: Draft<Book>) => current(draft) as Book;
 
@@ -42,6 +51,7 @@ function takePages(draft: Draft<Book>, next: Book) {
 function relayout(ctx: EditorContext, entryId: string, label: string, mutate: (s: EntryState) => void): Command {
   return {
     label,
+    relayoutEntry: entryId,
     recipe: (draft) => {
       const state = draft.entries[entryId];
       if (!state) return;
