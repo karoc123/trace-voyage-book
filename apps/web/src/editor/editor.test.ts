@@ -185,6 +185,28 @@ describe('Editor-Befehle', () => {
     for (let i = 0; i < 3; i++) back = undo(back.book, back.history)!;
     expect(plain(back.book)).toEqual(plain(book));
   });
+  it('schaltet Titel- und Schlussseite um, Rückgängig stellt beide samt Bild wieder her', () => {
+    const book = testBook();
+    const title = book.pages[0]!;
+    const closing = book.pages.at(-1)!;
+    expect(title.kind).toBe('title');
+    let step = run(book, EMPTY_HISTORY, setOptions(ctx, { titlePage: false }, 'Titelseite aus'));
+    expect(step.book.pages.some((p) => p.kind === 'title')).toBe(false);
+    expect(step.book.parked?.title).toEqual(title);
+    step = run(step.book, step.history, setOptions(ctx, { closingPage: false }, 'Schlussseite aus'));
+    expect(step.book.pages.at(-1)).toMatchObject({ kind: 'closing', layoutId: 'auto-closing-plain', slots: {} });
+    expect(step.book.pages.length % 4).toBe(0);
+    // wieder einschalten: dieselbe Titelseite (Redo-fähig über Patches)
+    step = run(step.book, step.history, setOptions(ctx, { titlePage: true }, 'Titelseite an'));
+    expect(plain(step.book).pages[0]).toEqual(plain(book).pages[0]);
+    expect(step.book.parked?.title).toBeUndefined();
+    let back = step;
+    for (let i = 0; i < 3; i++) back = undo(back.book, back.history)!;
+    expect(plain(back.book)).toEqual(plain(book));
+    expect(back.book.pages.at(-1)).toEqual(closing);
+    const again = redo(back.book, back.history)!;
+    expect(again.book.parked?.title).toEqual(title);
+  });
 });
 
 describe('Ausschnitt-Geometrie', () => {

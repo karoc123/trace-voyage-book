@@ -1,4 +1,4 @@
-// Buchoptionen (PLAN.md 6, Phase 5): Übersichtskarte, Ortsmarken, Kartenstil und Fotomarken,
+// Buchoptionen (PLAN.md 6, Phase 5): Titel- und Schlussseite, Übersichtskarte, Ortsmarken, Kartenstil und Fotomarken,
 // „Reise in Zahlen“, Kapitel, Tageskopf, Reisende mit Profilbild, Seitenzahlen. Jede Änderung
 // ist ein Undo-Schritt (`setOptions`). Betrifft sie die Karten, zeichnet der Server sie vorher
 // neu (`POST /maps`); nach Rückgängig/Wiederholen holt `useMapSync` das nach.
@@ -81,7 +81,15 @@ export function OptionsView() {
   };
 
   const toggle = (
-    key: 'overviewMap' | 'entryLocator' | 'statsPage' | 'travelersPage' | 'pageNumbers' | 'mapPhotos',
+    key:
+      | 'titlePage'
+      | 'closingPage'
+      | 'overviewMap'
+      | 'entryLocator'
+      | 'statsPage'
+      | 'travelersPage'
+      | 'pageNumbers'
+      | 'mapPhotos',
     on: string,
     off: string,
   ) =>
@@ -108,6 +116,11 @@ export function OptionsView() {
         <div className="sectiontitle">Vorspann</div>
         <div className="card options">
           <Switch
+            label="Titelseite"
+            hint="Titel, Zeitraum und großes Bild auf Seite 1"
+            {...toggle('titlePage', 'Titelseite an', 'Titelseite aus')}
+          />
+          <Switch
             label="Übersichtskarte"
             hint="Doppelseite mit Route und Etappen"
             {...toggle('overviewMap', 'Übersichtskarte an', 'Übersichtskarte aus')}
@@ -123,6 +136,19 @@ export function OptionsView() {
             {...toggle('travelersPage', 'Reisende-Seite an', 'Reisende-Seite aus')}
           />
           {o.travelersPage && <Travelers busy={busy !== null} />}
+        </div>
+
+        <div className="sectiontitle">Abspann</div>
+        <div className="card options">
+          <Switch
+            label="Schlussseite"
+            hint={
+              o.closingPage
+                ? 'Bild, Routenlinie und Reisedaten auf der letzten Seite'
+                : 'Die letzte Seite bleibt leer – unten rechts druckt epubli den Barcode'
+            }
+            {...toggle('closingPage', 'Schlussseite an', 'Schlussseite aus')}
+          />
         </div>
 
         <div className="sectiontitle">Karten</div>

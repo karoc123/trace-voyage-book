@@ -2,12 +2,12 @@
 // `POST /api/books`: Titel, (Reisende), Reise in Zahlen, Übersichtskarte, je Eintrag Tageskopf +
 // Text + Bildmosaike, (Momente), Schluss.
 //
-//   pnpm auto-book <tripId> [bookId] [--no-map] [--chapters=country|week] [--flat]
+//   pnpm auto-book <tripId> [bookId] [--no-map] [--chapters=country|week] [--flat] [--no-title] [--no-closing]
 //
 // Karten (Übersicht als Doppelseite, Ortsmarke je Tag) entstehen als SVG aus Natural Earth (gemeinfrei, beim ersten Lauf nach CACHE_DIR geladen)
 // und liegen unter books/<bookId>/assets/. Ohne Netz, mit MAP_DOWNLOAD=0 (und leerem Cache) oder
 // mit --no-map entfällt die Kartenseite. --chapters setzt Kapitelseiten je Land bzw. Woche,
-// --flat zeichnet die Karten ohne Relief.
+// --flat zeichnet die Karten ohne Relief, --no-title/--no-closing schalten Titel- bzw. Schlussseite ab.
 // Ein vorhandenes Buch gleicher ID wird vorher gesichert und dann überschrieben.
 // Danach: `pnpm export <bookId>` (PDF mit Prüfung) und `pnpm contact-sheet <bookId>`.
 
@@ -25,6 +25,8 @@ try {
   const chapters = args.find((a) => a.startsWith('--chapters='))?.slice('--chapters='.length);
   if (chapters && chapters !== 'country' && chapters !== 'week') throw new Error('--chapters=country|week');
   const flat = args.includes('--flat');
+  const noTitle = args.includes('--no-title');
+  const noClosing = args.includes('--no-closing');
   const [tripId, bookIdArg] = args.filter((a) => !a.startsWith('--'));
   if (!tripId) throw new Error('Aufruf: pnpm auto-book <tripId> [bookId] [--no-map]');
   const id = bookIdArg ?? 'autobuch';
@@ -52,11 +54,13 @@ try {
 
   const { book: proposal, report } = await generator.create({ id, trip });
   let book = proposal;
-  if (!withMap || chapters || flat) {
+  if (!withMap || chapters || flat || noTitle || noClosing) {
     const options = { ...book.options };
     if (!withMap) Object.assign(options, { overviewMap: false, entryLocator: false });
     if (chapters === 'country' || chapters === 'week') options.chapters = chapters;
     if (flat) options.mapStyle = 'flat';
+    if (noTitle) options.titlePage = false;
+    if (noClosing) options.closingPage = false;
     book = (await generator.regenerate({ ...book, options }, trip)).book;
   }
   await store.save(book);

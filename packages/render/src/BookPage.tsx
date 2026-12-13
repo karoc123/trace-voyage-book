@@ -12,6 +12,7 @@ import {
   fitImage,
   imageFitFrameMm,
   pageLayout,
+  PLAIN_CLOSING_LAYOUT,
   pageSide,
   pageSizeMm,
   slotFrameMm,
@@ -281,6 +282,13 @@ function ClosingPage({ book, format, mode }: { book: Book; format: FormatPreset;
   );
 }
 
+/** Barcode-Zone unten rechts auf der letzten Innenseite (nur am Bildschirm sichtbar, PLAN.md 2.1). */
+function BarcodeZone({ format }: { format: FormatPreset }) {
+  const { bleedMm: b, trimMm: t, barcodeZoneInteriorMm: zone } = format;
+  const zoneRect: RectMm = { x: b + t.w - zone.w, y: b + t.h - zone.h, w: zone.w, h: zone.h };
+  return <div className="tvb-barcode-zone" style={rectStyle(zoneRect)} title="Barcode-Zone" />;
+}
+
 function PageNumber({ format, pageIndex, side }: { format: FormatPreset; pageIndex: number; side: Side }) {
   const { bleedMm: b, safeMm: s, trimMm: t } = format;
   const style: CSSProperties = { top: mm(b + t.h - s.bottom / 2 - 1.5) };
@@ -355,6 +363,7 @@ export function BookPage(props: BookPageProps) {
             imageBottom={page.frames?.image && page.slots.image ? page.frames.image.y + page.frames.image.h : undefined}
           />
         )}
+        {page.layoutId === PLAIN_CLOSING_LAYOUT && mode === 'screen' && <BarcodeZone format={format} />}
         {page.layoutId === 'auto-chapter' && (
           <ChapterPage
             book={book}

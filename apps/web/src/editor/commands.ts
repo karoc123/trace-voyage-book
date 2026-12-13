@@ -287,6 +287,11 @@ export function setOptions(ctx: EditorContext, patch: Partial<BookOptions>, labe
       const next = applyBookOptions(book, ctx.trip, { ...book.options, ...patch }, ctx.layout);
       draft.options = castDraft(next.options);
       if (next.pages !== book.pages) takePages(draft, next);
+      // beiseitegelegte Titel-/Schlussseite (Optionen `titlePage`, `closingPage`)
+      if (next.parked !== book.parked) {
+        if (next.parked) draft.parked = castDraft(next.parked);
+        else delete draft.parked;
+      }
     },
   };
 }

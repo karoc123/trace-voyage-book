@@ -689,16 +689,9 @@ export type AutoBookReport = {
 type Skeleton = { front: number; hasMap: boolean };
 
 function frontPages(ctx: Ctx, b: Builder, all: Img[]): Skeleton {
-  const { book, trip, format, page } = ctx;
-  // Titel
-  const titleKey = trip.titleImage ? tripMediaKey(trip.titleImage.name) : pickTitleImage(all, format)?.key;
-  const titleImageH = Math.round(page.h * 0.66);
-  newPage(b, {
-    kind: 'title',
-    layoutId: 'auto-title',
-    slots: titleKey ? { image: imageSlot(titleKey) } : {},
-    frames: titleKey ? { image: frame({ x: 0, y: 0, w: page.w, h: titleImageH }) } : {},
-  });
+  const { book, page } = ctx;
+  // Titel (abschaltbar: dann beginnt das Buch mit dem nächsten Vorspannteil oder dem ersten Eintrag)
+  if (book.options.titlePage) newPage(b, titlePage(ctx, all));
   if (hasTravelersPage(book)) newPage(b, { kind: 'travelers', layoutId: 'auto-travelers', slots: {}, frames: {} });
   const map = book.options.overviewMap ? ctx.assets.map : undefined;
   const stats = book.options.statsPage;
@@ -719,6 +712,24 @@ function frontPages(ctx: Ctx, b: Builder, all: Img[]): Skeleton {
   return { front: b.pages.length, hasMap: !!map };
 }
 
+function titlePage(ctx: Ctx, all: Img[]): Omit<Page, 'id' | 'manual'> {
+  const { trip, format, page } = ctx;
+  const titleKey = trip.titleImage ? tripMediaKey(trip.titleImage.name) : pickTitleImage(all, format)?.key;
+  const titleImageH = Math.round(page.h * 0.66);
+  return {
+    kind: 'title',
+    layoutId: 'auto-title',
+    slots: titleKey ? { image: imageSlot(titleKey) } : {},
+    frames: titleKey ? { image: frame({ x: 0, y: 0, w: page.w, h: titleImageH }) } : {},
+  };
+}
+
+/** Bild der Titelseite (falls vorhanden), damit Kapitel- und Schlussbild es nicht wiederholen. */
+function titleImageKey(pages: readonly Page[]): string | undefined {
+  const img = pages[0]?.kind === 'title' ? pages[0].slots.image : undefined;
+  return img?.type === 'image' ? img.media : undefined;
+}
+
 /** Füllseiten: zuerst „Momente“ aus Hauptbildern (mindestens drei), dann Leerseiten. */
 function fillerPages(ctx: Ctx, b: Builder, plans: EntryPlan[], count: number): void {
   for (let i = 0; i < count; i++) {
@@ -737,14 +748,22 @@ function fillerPages(ctx: Ctx, b: Builder, plans: EntryPlan[], count: number): v
   }
 }
 
-function closingPage(ctx: Ctx, b: Builder, img: Img | undefined): void {
-  newPage(b, {
+/**
+ * Schlussseite. Ausgeschaltet (`closingPage: false`) bleibt sie als letzte Seite stehen (Seitenausgleich,
+ * feste Position), aber schlicht: kein Bild, kein Text – nur die Barcode-Zone bleibt frei.
+ */
+function closingPageOf(ctx: Ctx, img: Img | undefined): Omit<Page, 'id' | 'manual'> {
+  if (!ctx.book.options.closingPage) return { kind: 'closing', layoutId: PLAIN_CLOSING_LAYOUT, slots: {}, frames: {} };
+  return {
     kind: 'closing',
     layoutId: 'auto-closing',
     slots: img ? { image: imageSlot(img.key) } : {},
     frames: img ? { image: frame(closingImageRect(ctx)) } : {},
-  });
+  };
 }
+
+/** Layout der ausgeschalteten Schlussseite (leer, Barcode-Zone frei). */
+export const PLAIN_CLOSING_LAYOUT = 'auto-closing-plain';
 
 function finish(b: Builder): Page[] {
   return b.pages.map((p, i) => ({ ...p, id: `p${String(i + 1).padStart(3, '0')}` }));
@@ -772,8 +791,8 @@ export function layoutBook(
   const chapters = bookChapters(book, trip);
   // Kapitel- und Schlussbilder vorab wählen und auf den Eintragsseiten auslassen (Phase 7).
   const avoid = new Set<string>();
-  const title = b.pages[0]?.slots.image;
-  if (title?.type === 'image') avoid.add(title.media);
+  const title = titleImageKey(b.pages);
+  if (title) avoid.add(title);
   const chapterImages = new Map<string, Img>();
   for (const c of chapters) {
     const img = pickChapterImage(base, c, avoid);
@@ -782,7 +801,7 @@ export function layoutBook(
       avoid.add(img.key);
     }
   }
-  const closingImg = pickClosingImage(base, allImages, avoid);
+  const closingImg = book.options.closingPage ? pickClosingImage(base, allImages, avoid) : undefined;
   const reserved = new Set([...chapterImages.values()].map((i) => i.key));
   if (closingImg) reserved.add(closingImg.key);
   const ctx: Ctx = { ...base, reserved };
@@ -845,7 +864,7 @@ export function layoutBook(
   });
   const fill = Math.max(0, targetPageCount(ctx.format, b.pages.length + 1) - b.pages.length - 1);
   fillerPages(ctx, b, plans, fill);
-  closingPage(ctx, b, closingImg);
+  newPage(b, closingPageOf(ctx, closingImg));
 
   const pages = finish(b);
   return {
@@ -967,8 +986,8 @@ function fixChapterPages(ctx: Ctx, pages: Page[], chapters: Chapter[]): Page[] {
     return false;
   });
   const avoid = new Set<string>();
-  const title = out[0]?.slots.image;
-  if (title?.type === 'image') avoid.add(title.media);
+  const title = titleImageKey(out);
+  if (title) avoid.add(title);
   for (const p of existing.values()) if (p.slots.image?.type === 'image') avoid.add(p.slots.image.media);
   for (const c of chapters) {
     const at = out.findIndex((p) => p.entryId === c.entryIds[0]);
@@ -1006,8 +1025,17 @@ export function applyBookOptions(
   let bodyAt = old.findIndex((p) => p.kind === 'chapter' || p.kind === 'entry' || p.kind === 'closing');
   if (bodyAt < 0) bodyAt = old.length;
   const b: Builder = { pages: [], signatures: [] };
-  frontPages(ctx, b, []);
-  if (old[0]?.kind === 'title') b.pages[0] = old[0];
+  const included = trip.entries.filter((e) => (next.entries[e.id] ?? DEFAULT_STATE).included);
+  const perEntry = included.map((e) => entryImages(next, e));
+  frontPages(ctx, b, perEntry.flat());
+  // Titelseite: vorhandene behalten; ausgeschaltet beiseitelegen, beim Einschalten zurückholen
+  const parked: NonNullable<Book['parked']> = { ...next.parked };
+  const oldTitle = old[0]?.kind === 'title' ? old[0] : undefined;
+  if (options.titlePage) {
+    const keep = oldTitle ?? parked.title;
+    if (keep) b.pages[0] = keep;
+    delete parked.title;
+  } else if (oldTitle) parked.title = oldTitle;
   // Unveränderte Vorspannseiten behalten ihr Objekt (und damit ihre ID)
   const front = b.pages.map(
     (p) =>
@@ -1025,8 +1053,45 @@ export function applyBookOptions(
     if (locator === h.locator) return p;
     return { ...p, slots: { ...p.slots, header: locator ? { ...h, locator } : { type: 'entryHeader' as const } } };
   });
+  // Schlussseite: ein-/ausschalten ohne Neusatz der Einträge
+  const closingAt = body.findIndex((p) => p.kind === 'closing');
+  const closing = body[closingAt];
+  if (closing && options.closingPage !== (closing.layoutId !== PLAIN_CLOSING_LAYOUT)) {
+    if (!options.closingPage) {
+      parked.closing = closing;
+      body[closingAt] = { ...closingPageOf(ctx, undefined), id: closing.id, manual: false };
+    } else {
+      body[closingAt] = { ...reopenClosing(ctx, [...front, ...body], parked.closing, perEntry), id: closing.id };
+      delete parked.closing;
+    }
+  }
   const pages = fixChapterPages(ctx, [...front, ...body], bookChapters(next, trip));
-  return { ...next, pages: settlePages(pages, old, ctx.format) };
+  const { parked: _old, ...rest } = next;
+  return {
+    ...rest,
+    ...(parked.title || parked.closing ? { parked } : {}),
+    pages: settlePages(pages, old, ctx.format),
+  };
+}
+
+/**
+ * Gestaltete Schlussseite wieder einschalten: die beiseitegelegte, wenn ihr Bild nicht inzwischen auf
+ * einer anderen Seite steht (die Einträge wurden ohne Reservierung gesetzt); sonst ein neues Schlussbild
+ * aus den Bildern, die gerade nirgends stehen – oder die Seite ohne Bild.
+ */
+function reopenClosing(
+  ctx: Ctx,
+  pages: readonly Page[],
+  parked: Page | undefined,
+  perEntry: Img[][],
+): Omit<Page, 'id'> {
+  const used = new Set<string>();
+  for (const p of pages) for (const s of Object.values(p.slots)) if (s.type === 'image') used.add(s.media);
+  const img = parked?.slots.image;
+  if (parked && parked.layoutId !== PLAIN_CLOSING_LAYOUT && (img?.type !== 'image' || !used.has(img.media))) {
+    return parked;
+  }
+  return { ...closingPageOf(ctx, pickClosingImage(ctx, perEntry, used)), manual: false };
 }
 
 /** Automatische Füllseite (Leerseite oder Momente-Seite), die der Seitenausgleich anpassen darf. */

@@ -326,8 +326,12 @@ aus `packages/render`, in Unit-Tests wird sie durch eine einfache Zeichenzahl-Sc
 
 ### 5.2 Ablauf
 
-1. **Buchgerüst:** Titel → (Reisende) → (Übersichtskarte, Doppelseite) → (Statistik) → Einträge,
+1. **Buchgerüst:** (Titel) → (Reisende) → (Übersichtskarte, Doppelseite) → (Statistik) → Einträge,
    optional mit Kapitelseiten → Schlussseite. Die Barcode-Sperrzone der letzten Innenseite bleibt leer.
+   Titel- und Schlussseite sind abschaltbar (`titlePage`, `closingPage`); die Schlussseite bleibt dann
+   als leere letzte Seite stehen (nur Barcode-Zone), ihr Bild ist nicht mehr reserviert. Beiseitegelegte
+   Seiten stehen in `book.parked` und kommen beim Wiedereinschalten zurück (das Schlussbild nur, wenn
+   es nicht inzwischen auf einer Eintragsseite steht; sonst ein neues aus den freien Bildern).
 2. **Pro Eintrag:**
    - Bilder = alle aus `media.json` minus `excludedMedia`. Hauptbild = `heroMedia` oder das erste Bild.
    - Erste Seite: Tageskopf + Text (gemessene Höhe, auf Rasterzeilen gerundet) + Mosaik auf der Restfläche.
@@ -443,7 +447,8 @@ Gerendert mit MapLibre GL JS im selben Headless-Chromium, einmalig, als PNG im B
 - **Stil „Satellit“ (optional):** nur mit einer Quelle, deren Lizenz den Druck erlaubt.
 - Kartentypen: Übersichtskarte als Doppelseite, Kapitelkarte (Routenabschnitt), Cover-Rückseite.
 - Auflösung: Zielmaß × 300 dpi. Doppelseiten werden als zwei Hälften gerendert (Texturgrenze von WebGL).
-- Quellenangabe (© OpenStreetMap-Mitwirkende u. a.) steht automatisch auf der Schlussseite.
+- Keine Quellenangabe im Impressum: Natural Earth ist gemeinfrei (keine Pflicht zur Nennung); die
+  Übersichtskarte nennt die Quelle nur in ihrer Legende („Karte: Natural Earth“).
 
 ### 7.3 Was den Wow-Effekt bringt
 

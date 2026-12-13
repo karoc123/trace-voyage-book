@@ -516,6 +516,60 @@ describe('Editor am Handy', () => {
     }
   }, 120_000);
 
+  it('schaltet Titel- und Schlussseite in den Buchoptionen aus und wieder ein', async (ctx) => {
+    if (!browser || !app) return ctx.skip();
+    const context = await mobileContext(browser);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    type Saved = { pages: { kind: string; layoutId: string; slots: Record<string, unknown> }[] };
+    const saved = async (id: string) => (await app!.inject({ url: `/api/books/${id}` })).json<Saved>();
+    try {
+      await page.goto(`${base}/`);
+      await page.getByTestId('start').getByRole('button', { name: 'Buch', exact: true }).first().tap();
+      await page.getByTestId('create-book').tap();
+      await page.getByTestId('overview').waitFor();
+      const id = /books\/([^/?#]+)/.exec(page.url())![1]!;
+      expect((await saved(id)).pages[0]!.kind).toBe('title');
+
+      await page.getByRole('button', { name: 'Buchoptionen', exact: true }).tap();
+      await page.getByTestId('options').waitFor();
+      const title = page.getByRole('switch', { name: 'Titelseite', exact: true });
+      const closing = page.getByRole('switch', { name: 'Schlussseite', exact: true });
+      expect(await title.getAttribute('aria-checked')).toBe('true');
+      await title.tap();
+      await closing.tap();
+      await expect.poll(() => title.getAttribute('aria-checked')).toBe('false');
+      await expect.poll(() => closing.getAttribute('aria-checked')).toBe('false');
+      await closing.scrollIntoViewIfNeeded();
+      await shot(page, '40-optionen-titel-schluss');
+
+      // Gespeichert: kein Titel vorn, leere Schlussseite hinten.
+      await expect.poll(async () => (await saved(id)).pages[0]!.kind, { timeout: 10_000 }).not.toBe('title');
+      const off = await saved(id);
+      expect(off.pages.at(-1)!.kind).toBe('closing');
+      expect(off.pages.at(-1)!.layoutId).toBe('auto-closing-plain');
+      expect(Object.keys(off.pages.at(-1)!.slots)).toEqual([]);
+
+      await page.goBack();
+      await page.getByTestId('overview').waitFor();
+      await shot(page, '41-uebersicht-ohne-titel');
+      await page.locator('.pagebtn').last().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await shot(page, '42-uebersicht-abspann-leer');
+
+      // Rückgängig holt die Schlussseite zurück, noch einmal den Titel.
+      await page.getByRole('button', { name: 'Rückgängig' }).first().tap();
+      await page.getByRole('button', { name: 'Rückgängig' }).first().tap();
+      await expect.poll(async () => (await saved(id)).pages[0]!.kind, { timeout: 10_000 }).toBe('title');
+      const back = await saved(id);
+      expect(back.pages.at(-1)!.layoutId).not.toBe('auto-closing-plain');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
   it('löscht einen Entwurf von der Startseite (Rückfrage, Abbrechen, Löschen)', async (ctx) => {
     if (!browser || !app) return ctx.skip();
     const trips = (await app.inject({ url: '/api/trips' })).json<{ id: string }[]>();

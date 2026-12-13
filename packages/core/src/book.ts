@@ -129,6 +129,10 @@ export const BookOptionsSchema = z.object({
   mapStyle: z.enum(['relief', 'flat']).default('relief'),
   /** Runde Fotomarken an den Etappenorten der Übersichtskarte. */
   mapPhotos: z.boolean().default(true),
+  /** Titelseite am Buchanfang; aus: das Buch beginnt mit dem nächsten Vorspannteil. */
+  titlePage: z.boolean().default(true),
+  /** Gestaltete Schlussseite; aus: die letzte Seite bleibt bis auf die Barcode-Zone leer. */
+  closingPage: z.boolean().default(true),
 });
 export type BookOptions = z.infer<typeof BookOptionsSchema>;
 
@@ -149,6 +153,11 @@ export const BookSchema = z.object({
   /** Reihenfolge = Buchreihenfolge, Index 0 = Seite 1 (rechts). */
   pages: z.array(PageSchema),
   cover: CoverSchema,
+  /**
+   * Seiten ausgeschalteter Optionen (Titelseite, gestaltete Schlussseite), damit sie beim
+   * Wiedereinschalten samt Bildwahl zurückkommen.
+   */
+  parked: z.object({ title: PageSchema.optional(), closing: PageSchema.optional() }).optional(),
   generated: z.object({ at: z.string(), dataHash: z.string() }),
 });
 export type Book = z.infer<typeof BookSchema>;
@@ -263,6 +272,8 @@ export function createBook(input: NewBookInput): Book {
       pageNumbers: true,
       mapStyle: 'relief',
       mapPhotos: true,
+      titlePage: true,
+      closingPage: true,
     },
     travelers: input.trip.travelers.map((name) => ({ name })),
     entries,

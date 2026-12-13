@@ -770,20 +770,6 @@ export function RouteSignature({ trip, box, accent }: { trip: TripDetail; box: R
 // ---------------------------------------------------------------------------------------------
 // Schlussseite
 
-/** Quellenangabe für Karten (Übersicht, Kapitelkarten, Ortsmarken), sonst leer. */
-export function mapCredit(book: Book): string {
-  const maps = book.pages.some(
-    (p) =>
-      p.kind === 'map' ||
-      p.slots.map?.type === 'map' ||
-      Object.values(p.slots).some((s) => s.type === 'entryHeader' && !!s.locator),
-  );
-  if (!maps) return '';
-  return book.options.mapStyle === 'relief'
-    ? 'Kartengrundlage und Relief: Natural Earth (gemeinfrei). '
-    : 'Kartengrundlage: Natural Earth (gemeinfrei). ';
-}
-
 export function ClosingAuto({
   book,
   trip,
@@ -828,7 +814,6 @@ export function ClosingAuto({
   );
   const imprint = (
     <div className="tvb-imprint" style={{ left: mm(left), width: mm(width - zone.w), top: mm(b + t.h - s.bottom - 9) }}>
-      Gesetzt aus der Figtree. {mapCredit(book)}
       Erstellt mit TraceVoyage Book.
     </div>
   );

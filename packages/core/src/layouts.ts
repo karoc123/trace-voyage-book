@@ -155,6 +155,7 @@ const LAYOUT_LIST: LayoutTemplate[] = [
   { id: 'auto-text', label: 'Tageskopf und Text (frei)', pageNumber: true, slots: [], dynamic: true },
   { id: 'auto-photos', label: 'Bildmosaik (frei)', pageNumber: false, slots: [], dynamic: true },
   { id: 'auto-closing', label: 'Schlussseite (frei)', pageNumber: false, slots: [], dynamic: true },
+  { id: 'auto-closing-plain', label: 'Schlussseite (leer, Barcode-Zone)', pageNumber: false, slots: [], dynamic: true },
   { id: 'auto-travelers', label: 'Reisende (frei)', pageNumber: false, slots: [], dynamic: true },
   { id: 'auto-moments', label: 'Momente (frei)', pageNumber: false, slots: [], dynamic: true },
   { id: 'auto-chapter', label: 'Kapitelseite (frei)', pageNumber: false, slots: [], dynamic: true },
