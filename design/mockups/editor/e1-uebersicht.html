@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Editor · Buchübersicht</title>
+    <link rel="stylesheet" href="./editor.css" />
+  </head>
+  <body>
+    <div class="app">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="dots"><span></span><span></span></span>
+      </div>
+
+      <!-- Kopfzeile (PLAN §6.2): Seitenzahl, Warnzähler, Undo/Redo, Export -->
+      <div class="appbar">
+        <button class="iconbtn" aria-label="Zurück"><i class="ui-icon" data-ui="back"></i></button>
+        <div class="titles">
+          <div class="t1">Alpen-Adria-Runde</div>
+          <div class="t2">112 Seiten · 21 × 21 cm</div>
+        </div>
+        <button class="iconbtn" aria-label="Rückgängig"><i class="ui-icon" data-ui="undo"></i></button>
+        <button class="iconbtn dim" aria-label="Wiederholen"><i class="ui-icon" data-ui="redo"></i></button>
+        <button class="iconbtn accent" aria-label="Export"><i class="ui-icon" data-ui="export"></i></button>
+      </div>
+
+      <div style="display: flex; gap: 8px; padding: 0 12px 10px; overflow: hidden">
+        <span class="chip warn"
+          ><i class="ui-icon s" data-ui="warn"></i><span class="count">2</span> Bilder unter 100 dpi</span
+        >
+        <span class="chip warn"><i class="ui-icon s" data-ui="warn"></i><span class="count">1</span> Sperrzone</span>
+      </div>
+
+      <!-- Hinweis, wenn sich das Data-Repo seit dem Erzeugen geändert hat (dataHash) -->
+      <div class="banner">
+        <i class="ui-icon" data-ui="sync"></i>
+        <div class="grow">
+          <b>Neue Daten zur Reise</b>
+          Zwei Einträge wurden seit dem Erzeugen geändert.
+        </div>
+        <button class="link">Ansehen</button>
+      </div>
+
+      <div class="review">
+        <div class="row">
+          <div class="label">7 von 12 Einträgen geprüft <span>· 58 %</span></div>
+          <button class="btn ghost small" style="height: 36px; padding: 0 10px 0 12px">
+            Nächster<i class="ui-icon s" data-ui="jump"></i>
+          </button>
+        </div>
+        <div class="bar" style="--p: 58%"><i></i></div>
+      </div>
+
+      <div class="scroll">
+        <div class="entryhead stuck">
+          <div class="grow">
+            <div class="day">Tag 11 · Do., 12. Juni</div>
+            <div class="name">Warten auf die Fähre</div>
+          </div>
+          <button class="check on" aria-label="geprüft">
+            <i
+              ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+            ></i>
+          </button>
+          <button class="switch" aria-label="im Buch"><i></i></button>
+        </div>
+        <div class="spreads">
+          <div class="spreadcard">
+            <div class="thumb" data-src="../pages/07-eintrag.html" data-w="410" data-h="205">
+              <div class="fold"></div>
+            </div>
+            <div class="pnum"><span>84</span><span>85</span></div>
+          </div>
+        </div>
+
+        <div class="entryhead">
+          <div class="grow">
+            <div class="day">Tag 12–13 · Fr., 13. Juni</div>
+            <div class="name">Zwei Tage ohne Plan</div>
+          </div>
+          <button class="check" aria-label="nicht geprüft"><i></i></button>
+          <button class="switch" aria-label="im Buch"><i></i></button>
+        </div>
+        <div class="spreads">
+          <div class="spreadcard">
+            <div class="thumb" data-src="../pages/10-text.html" data-w="410" data-h="205"><div class="fold"></div></div>
+            <div class="pnum"><span>92</span><span>93</span></div>
+          </div>
+        </div>
+
+        <div class="entryhead">
+          <div class="grow">
+            <div class="day">Tag 14 · So., 15. Juni</div>
+            <div class="name">Segeltörn nach Pelin</div>
+          </div>
+          <button class="check" aria-label="nicht geprüft"><i></i></button>
+          <button class="switch" aria-label="im Buch"><i></i></button>
+        </div>
+        <div class="spreads">
+          <div class="spreadcard">
+            <div class="thumb" data-src="../pages/09-panorama.html" data-w="410" data-h="205">
+              <div class="fold"></div>
+            </div>
+            <span class="warnbadge" style="left: 8px; top: 8px"><i class="ui-icon s" data-ui="warn"></i>88 dpi</span>
+            <div class="pnum"><span>96</span><span>97</span></div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="bottomnav">
+        <a class="on" href="#"><i class="ui-icon" data-ui="pages"></i>Seiten</a>
+        <a href="#"><i class="ui-icon" data-ui="cover"></i>Cover</a>
+        <a href="#"><i class="ui-icon" data-ui="export"></i>Export</a>
+      </nav>
+    </div>
+    <script src="./editor.js"></script>
+    <script src="../thumbs.js"></script>
+  </body>
+</html>

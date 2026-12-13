@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>11 · Schlussseite</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      .closing {
+        font-size: 19pt;
+        font-weight: 700;
+        line-height: 1.18;
+        letter-spacing: -0.012em;
+      }
+      .credits {
+        display: grid;
+        grid-template-columns: 26mm 1fr;
+        row-gap: 1.3mm;
+        font-size: var(--tvb-size-meta);
+        line-height: 1.35;
+        color: var(--tvb-color-ink-soft);
+      }
+      .credits dt {
+        font-weight: 700;
+        color: var(--tvb-color-ink);
+      }
+      .credits dd {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view">
+      <!-- Letzte Innenseite ist eine linke Seite; Barcode-Zone innen unten (40 × 25 mm). -->
+      <div class="sheet" data-layout="left" data-barcode="150,169,40,25">
+        <div class="canvas">
+          <div class="sig" data-map="signatur" style="left: 15mm; top: 22mm; width: 175mm; height: 100.8mm"></div>
+
+          <p class="kicker abs" style="--x: 15mm; --y: 128mm">Angekommen</p>
+          <p class="closing abs" style="--x: 15mm; --y: 134mm; --w: 160mm; hyphens: manual; text-wrap: balance">
+            Fünfzehn Tage, 1.873 Kilometer, vier Länder.
+            <span class="accent">Und zwei Buchten, die noch auf uns warten.</span>
+          </p>
+
+          <dl class="credits abs" style="--x: 15mm; --y: 165mm; --w: 125mm">
+            <dt>Text &amp; Fotos</dt>
+            <dd>Mara Beispiel, Jonas Testmann</dd>
+            <dt>Karten</dt>
+            <dd>© OpenStreetMap-Mitwirkende</dd>
+            <dt>Schrift</dt>
+            <dd>Figtree (SIL Open Font License)</dd>
+            <dt>Gesetzt mit</dt>
+            <dd>TraceVoyage Book · Juli 2025</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

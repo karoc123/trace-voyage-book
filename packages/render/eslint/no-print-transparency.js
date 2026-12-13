@@ -6,7 +6,7 @@
 // (React-Style-Objekte). Absichtlich grob: lieber ein Fehlalarm als eine Transparenz im Druck.
 
 /** @type {Array<[RegExp, string]>} */
-const CSS_PATTERNS = [
+export const CSS_PATTERNS = [
   [/(^|[^-\w])opacity\s*:/i, 'opacity'],
   [/\b(?:rgba|hsla)\s*\(/i, 'Farbe mit Alphakanal (rgba/hsla)'],
   [/\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)\s*\([^)]*\//i, 'Farbe mit Alphakanal (Schrägstrich-Syntax)'],

@@ -1,0 +1,19 @@
+{
+  "name": "@tvb/mockups",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Design-Mockups aus Phase 2b: statische HTML-Seiten, synthetische Bilder, Render-Skript.",
+  "scripts": {
+    "assets": "tsx tools/assets.ts",
+    "tokens": "tsx tools/tokens.ts",
+    "render": "tsx tools/render.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@tvb/render": "workspace:*",
+    "playwright": "1.66.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16"
+  }
+}

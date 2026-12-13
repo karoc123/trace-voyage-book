@@ -104,6 +104,21 @@ importers:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
 
+  design/mockups:
+    devDependencies:
+      '@tvb/render':
+        specifier: workspace:*
+        version: link:../../packages/render
+      playwright:
+        specifier: 1.66.0
+        version: 1.66.0
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@24.19.5)
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+
   fixtures:
     devDependencies:
       sharp:

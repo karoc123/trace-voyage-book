@@ -7,7 +7,9 @@ Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheid
 **Stand: Phase 2 (Durchstich Druck).** Der Server liest das Data-Repo, liefert Bildderivate und
 speichert Buchprojekte. Ein fest vorgegebenes 40-Seiten-Demo-Buch wird über die Druck-Route
 `/print/<bookId>` mit Playwright/Chromium als PDF exportiert, mit pdf-lib zusammengefügt und
-automatisch geprüft. Auto-Layout und Editor folgen in Phase 3 und 4.
+automatisch geprüft. Die Design-Mockups aus Phase 2b liegen unter
+[`design/mockups/`](design/mockups/README.md) und warten auf Abnahme. Auto-Layout und Editor folgen
+in Phase 3 und 4.
 
 ## Aufbau
 

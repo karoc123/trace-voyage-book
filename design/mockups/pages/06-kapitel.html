@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>06 · Kapitelseite</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      .chapter-no {
+        font-size: 150pt;
+        font-weight: 800;
+        line-height: 0.78;
+        letter-spacing: -0.05em;
+        color: var(--tvb-accent);
+      }
+      .toc {
+        list-style: none;
+        padding: 0;
+        border-top: var(--tvb-line-rule) solid var(--tvb-color-ink);
+      }
+      .toc li {
+        display: grid;
+        grid-template-columns: 11mm 1fr auto;
+        align-items: baseline;
+        padding: 2.4mm 0 2.6mm;
+        border-bottom: var(--tvb-line-hair) solid var(--tvb-color-rule);
+      }
+      .toc .d {
+        font-size: 13pt;
+        font-weight: 800;
+        color: var(--tvb-accent);
+        line-height: 1;
+      }
+      .toc .t {
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .toc .m {
+        display: block;
+        font-size: var(--tvb-size-meta);
+        color: var(--tvb-color-muted);
+        font-weight: 400;
+        margin-top: 0.6mm;
+      }
+      .toc .p {
+        font-size: var(--tvb-size-meta);
+        font-weight: 700;
+        color: var(--tvb-color-ink-soft);
+      }
+      .mapframe {
+        border: var(--tvb-line-hair) solid var(--tvb-color-rule-strong);
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view spread">
+      <div class="sheet spread" data-layout="spread">
+        <div class="page left">
+          <div class="canvas on-deep">
+            <div class="fill deep" style="--x: 0; --y: 0; --w: 211mm; --h: 211mm"></div>
+            <div
+              class="land on-deep"
+              data-land="si"
+              data-dots="20,40;50,36"
+              data-now="74,30"
+              style="left: 78mm; top: 72mm; width: 126mm; height: 126mm"
+            ></div>
+
+            <p class="kicker abs" style="--x: 15mm; --y: 15mm">Kapitel 3 von 4</p>
+            <div class="chapter-no abs" style="--x: 12mm; --y: 25mm">03</div>
+            <h1 class="display abs on-deep" style="--x: 15mm; --y: 78mm">Slowenien</h1>
+            <p class="lead abs" style="--x: 15mm; --y: 101mm; --w: 90mm; color: var(--tvb-color-on-deep-muted)">
+              <img class="flag l" src="../assets/flags/si.svg" alt="" style="margin-right: 2mm" />
+              9.–11. Juni 2025
+            </p>
+
+            <div class="stats abs on-deep" style="--x: 15mm; --y: 165mm; --w: 175mm; --cols: 4">
+              <div class="stat"><span class="figure">3</span><span class="label">Tage</span></div>
+              <div class="stat"><span class="figure">3</span><span class="label">Einträge</span></div>
+              <div class="stat">
+                <span class="figure">286<span class="unit">km</span></span
+                ><span class="label">gefahren</span>
+              </div>
+              <div class="stat"><span class="figure">174</span><span class="label">Fotos</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="page right">
+          <div class="canvas">
+            <div class="img" style="--x: 0; --y: 0; --w: 211mm; --h: 119mm">
+              <img src="../assets/img/tal-fluss.jpg" alt="" />
+            </div>
+
+            <div class="abs" style="--x: 21mm; --y: 127mm; --w: 96mm">
+              <p class="kicker ink" style="margin-bottom: 3mm">In diesem Kapitel</p>
+              <ol class="toc">
+                <li>
+                  <span class="d">8</span
+                  ><span class="t">Grenzdorf Kalnik<span class="m">Mo., 9. Juni · 21 °C, bewölkt</span></span
+                  ><span class="p">S. 62</span>
+                </li>
+                <li>
+                  <span class="d">9</span
+                  ><span class="t">Ein langer Tag in Vrbje<span class="m">Di., 10. Juni · 24 °C, sonnig</span></span
+                  ><span class="p">S. 66</span>
+                </li>
+                <li>
+                  <span class="d">10</span
+                  ><span class="t">Höhlen von Sotor<span class="m">Mi., 11. Juni · 25 °C, Gewitter</span></span
+                  ><span class="p">S. 72</span>
+                </li>
+              </ol>
+            </div>
+
+            <div
+              class="map mapframe"
+              data-map="kapitel"
+              style="left: 128mm; top: 127mm; width: 68mm; height: 60mm"
+            ></div>
+            <div class="folio right">Slowenien<i>·</i><b>61</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

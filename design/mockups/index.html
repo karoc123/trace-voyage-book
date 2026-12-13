@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TraceVoyage Book · Design-Mockups</title>
+    <link rel="stylesheet" href="./tokens.css" />
+    <link rel="stylesheet" href="./editor/editor.css" />
+    <style>
+      body.index {
+        background: #ece7df;
+        color: var(--tvb-color-ink);
+        padding: 28px 20px 60px;
+        max-width: 1240px;
+        margin: 0 auto;
+      }
+      .index header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 18px 32px;
+        margin-bottom: 28px;
+      }
+      .index h1 {
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1.05;
+        margin: 4px 0 6px;
+      }
+      .index .eyebrow {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--tvb-accent);
+        margin: 0;
+      }
+      .index .intro {
+        margin: 0;
+        max-width: 560px;
+        color: var(--tvb-color-ink-soft);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .controls .label {
+        font-weight: 700;
+        color: var(--tvb-color-muted);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .swatches {
+        display: flex;
+        gap: 6px;
+      }
+      .swatch {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 3px solid #fff;
+        outline: 2px solid transparent;
+        display: block;
+      }
+      .swatch[aria-current='true'] {
+        outline-color: var(--tvb-color-ink);
+      }
+      .index h2 {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        margin: 36px 0 14px;
+        color: var(--tvb-color-ink-soft);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+        gap: 22px;
+      }
+      .card {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+      }
+      .card.wide {
+        grid-column: span 2;
+      }
+      @media (max-width: 620px) {
+        .card.wide {
+          grid-column: auto;
+        }
+      }
+      .card .thumb {
+        background: #fff;
+        box-shadow:
+          0 1px 2px rgb(40 30 20 / 0.12),
+          0 8px 24px rgb(40 30 20 / 0.12);
+      }
+      .card .spread-fold {
+        position: absolute;
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: rgb(0 0 0 / 0.08);
+      }
+      .card .caption-row {
+        display: flex;
+        gap: 10px;
+        margin-top: 10px;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .card .num {
+        font-weight: 800;
+        color: var(--tvb-accent);
+        min-width: 22px;
+      }
+      .card b {
+        display: block;
+        font-weight: 700;
+      }
+      .card span.idea {
+        color: var(--tvb-color-muted);
+      }
+      .phones {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 28px;
+      }
+      .phone {
+        width: 260px;
+        border-radius: 30px;
+        padding: 8px;
+        background: #1d1c1a;
+      }
+      .phone .thumb {
+        border-radius: 22px;
+        background: #fff;
+      }
+      .phone-card {
+        color: inherit;
+        text-decoration: none;
+      }
+      footer {
+        margin-top: 48px;
+        font-size: 12px;
+        color: var(--tvb-color-muted);
+        line-height: 1.5;
+      }
+      footer code {
+        font-size: 11.5px;
+      }
+    </style>
+  </head>
+  <body class="index">
+    <header>
+      <div>
+        <p class="eyebrow">Phase 2b · Design-Referenz</p>
+        <h1>Alpen-Adria-Runde</h1>
+        <p class="intro">
+          Elf Schlüsselseiten im Quadrat 21 × 21 cm und drei Editor-Ansichten (390 × 844). Alle Inhalte sind
+          synthetisch: erfundene Reise, prozedural erzeugte Bilder, erfundene Karte.
+        </p>
+      </div>
+      <div class="controls">
+        <span class="label">Akzent</span>
+        <span class="swatches" id="swatches"></span>
+        <a class="chip" id="guides" href="#">Hilfslinien</a>
+      </div>
+    </header>
+
+    <h2>Buch</h2>
+    <div class="grid" id="book"></div>
+
+    <h2>Editor</h2>
+    <div class="phones" id="editor"></div>
+
+    <footer>
+      Seiten einzeln öffnen und mit <code>?guides=1</code> Beschnitt, Sicherheitszone, Bund und dpi-Plaketten
+      einblenden, mit <code>?accent=petrol</code> (oder einem Hex-Wert) die Akzentfarbe wechseln. PNG/PDF:
+      <code>pnpm mockups:render</code>.
+    </footer>
+
+    <script>
+      (function () {
+        const BOOK = [
+          [
+            '01',
+            'pages/01-cover.html',
+            460,
+            241,
+            'Cover-Bogen',
+            'Rückseite mit Karte, Rücken, Vorderseite mit Bild und tiefem Titelband.',
+          ],
+          [
+            '02',
+            'pages/02-titel.html',
+            205,
+            205,
+            'Titelseite',
+            'Großer Titel, die Route als Signatur, Länder und Eckdaten.',
+          ],
+          [
+            '03',
+            'pages/03-reisende.html',
+            205,
+            205,
+            'Reisende',
+            'Avatare im Akzentring, Rollen und kleine Fakten je Person.',
+          ],
+          [
+            '04',
+            'pages/04-karte.html',
+            410,
+            205,
+            'Übersichtskarte',
+            'Randabfallende Karte mit Route nach Verkehrsmittel und Foto-Pins.',
+          ],
+          [
+            '05',
+            'pages/05-statistik.html',
+            410,
+            205,
+            'Die Reise in Zahlen',
+            'Eine Heldenzahl, Kennzahlen und drei ruhige Diagramme.',
+          ],
+          [
+            '06',
+            'pages/06-kapitel.html',
+            410,
+            205,
+            'Kapitelseite',
+            'Tiefe Fläche mit Kapitelnummer und Länderform, rechts Inhalt und Karte.',
+          ],
+          [
+            '07',
+            'pages/07-eintrag.html',
+            410,
+            205,
+            'Eintrag mit Tageskopf',
+            'Fortschrittslinie, Tagesmarke, Wetter und Text mit Initiale.',
+          ],
+          [
+            '08',
+            'pages/08-bildseiten.html',
+            410,
+            205,
+            'Bildseiten',
+            'Diptychon aus Hochformaten und ein Raster mit Bildunterschriften.',
+          ],
+          [
+            '09',
+            'pages/09-panorama.html',
+            410,
+            205,
+            'Panorama',
+            'Ein Bild über den Bund, Text auf eingerechneter Abdunklung.',
+          ],
+          [
+            '10',
+            'pages/10-text.html',
+            410,
+            205,
+            'Ruhige Textseite',
+            'Zwei Spalten, Zitat und eine Notiz-Spalte neben einem Hochformat.',
+          ],
+          [
+            '11',
+            'pages/11-schluss.html',
+            205,
+            205,
+            'Schlussseite',
+            'Die Route als Schlusszeichen, ein Satz und das Impressum.',
+          ],
+        ];
+        const EDITOR = [
+          ['editor/e1-uebersicht.html', 'Buchübersicht', 'Doppelseiten je Eintrag, Prüf-Haken, Warnungen, Export.'],
+          [
+            'editor/e2-seite-layout.html',
+            'Seite · Layout',
+            'Seite in voller Breite, Bottom Sheet mit Layout-Alternativen.',
+          ],
+          [
+            'editor/e3-seite-bilder.html',
+            'Seite · Bilder',
+            'Bildleiste mit Status, Tausch per Tipp auf Bild und Slot.',
+          ],
+        ];
+        const PRESETS = {
+          zinnober: '#e0502b',
+          petrol: '#127281',
+          safran: '#e69a12',
+          tanne: '#2f7a4d',
+          beere: '#b0306a',
+        };
+        const params = new URLSearchParams(location.search);
+        const accent = params.get('accent') || 'zinnober';
+        const guides = params.get('guides') === '1';
+        const query = (patch) => {
+          const next = new URLSearchParams(params);
+          for (const [k, v] of Object.entries(patch)) v ? next.set(k, v) : next.delete(k);
+          const s = next.toString();
+          return s ? `?${s}` : location.pathname;
+        };
+        if (PRESETS[accent]) document.documentElement.style.setProperty('--tvb-accent', PRESETS[accent]);
+        else if (/^[0-9a-f]{6}$/i.test(accent))
+          document.documentElement.style.setProperty('--tvb-accent', `#${accent}`);
+
+        const sw = document.getElementById('swatches');
+        for (const [name, hex] of Object.entries(PRESETS)) {
+          const a = document.createElement('a');
+          a.className = 'swatch';
+          a.href = query({ accent: name === 'zinnober' ? null : name });
+          a.title = name;
+          a.style.background = hex;
+          a.setAttribute('aria-current', String(name === accent));
+          sw.append(a);
+        }
+        const g = document.getElementById('guides');
+        g.href = query({ guides: guides ? null : '1' });
+        g.classList.toggle('on', guides);
+        g.textContent = guides ? 'Hilfslinien an' : 'Hilfslinien aus';
+
+        const pass = new URLSearchParams();
+        if (params.get('accent')) pass.set('accent', params.get('accent'));
+        if (guides) pass.set('guides', '1');
+        const suffix = pass.toString() ? `?${pass}` : '';
+
+        const book = document.getElementById('book');
+        for (const [num, file, w, h, title, idea] of BOOK) {
+          const a = document.createElement('a');
+          a.className = 'card' + (w > 205 ? ' wide' : '');
+          a.href = file + suffix;
+          const fold = w === 410 ? '<div class="spread-fold"></div>' : '';
+          a.innerHTML = `<div class="thumb" data-src="${file}" data-w="${guides && w !== 460 ? w + 6 : w}" data-h="${guides && w !== 460 ? h + 6 : h}" data-title="${title}">${fold}</div>
+            <div class="caption-row"><span class="num">${num}</span><span><b>${title}</b><span class="idea">${idea}</span></span></div>`;
+          book.append(a);
+        }
+        const ed = document.getElementById('editor');
+        for (const [file, title, idea] of EDITOR) {
+          const a = document.createElement('a');
+          a.className = 'card phone-card';
+          a.href = file + suffix;
+          a.innerHTML = `<div class="phone"><div class="thumb" data-src="${file}" data-w="103.1875" data-h="223.3083" data-title="${title}"></div></div>
+            <div class="caption-row" style="max-width:260px"><span><b>${title}</b><span class="idea">${idea}</span></span></div>`;
+          ed.append(a);
+        }
+      })();
+    </script>
+    <script src="./thumbs.js"></script>
+  </body>
+</html>

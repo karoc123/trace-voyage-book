@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>05 · Die Reise in Zahlen</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      .hero {
+        font-size: 132pt;
+        font-weight: 800;
+        line-height: 0.8;
+        letter-spacing: -0.045em;
+        color: var(--tvb-accent);
+      }
+      .modes {
+        display: flex;
+        gap: 6mm;
+        margin-top: 2.6mm;
+        font-size: var(--tvb-size-meta);
+        color: var(--tvb-color-ink-soft);
+      }
+      .modes span {
+        display: inline-flex;
+        align-items: center;
+        gap: 1.4mm;
+        white-space: nowrap;
+      }
+      .modes i {
+        display: inline-block;
+        width: 2.6mm;
+        height: 2.6mm;
+        border-radius: 0.6mm;
+      }
+      .modes b {
+        color: var(--tvb-color-ink);
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view spread">
+      <div class="sheet spread" data-layout="spread">
+        <div class="page left">
+          <div class="canvas">
+            <p class="kicker abs" style="--x: 15mm; --y: 15mm">Die Reise in Zahlen</p>
+            <div class="abs" style="--x: 13mm; --y: 27mm">
+              <div class="hero">1.873</div>
+              <p class="title" style="margin: 3.5mm 0 0 2mm">Kilometer in fünfzehn Tagen</p>
+            </div>
+            <p class="lead abs" style="--x: 15mm; --y: 82mm; --w: 120mm">
+              Durchschnittlich 125 km am Tag – wobei zwei Tage gar nicht gefahren wurde und der Heimweg allein ein
+              Drittel der Strecke ausmacht.
+            </p>
+
+            <div class="stats abs" style="--x: 15mm; --y: 106mm; --w: 175mm; --cols: 3">
+              <div class="stat"><span class="figure">15</span><span class="label">Tage unterwegs</span></div>
+              <div class="stat"><span class="figure">4</span><span class="label">Länder</span></div>
+              <div class="stat"><span class="figure">11</span><span class="label">Orte mit Übernachtung</span></div>
+              <div class="stat"><span class="figure">12</span><span class="label">Einträge im Tagebuch</span></div>
+              <div class="stat">
+                <span class="figure">1.248</span><span class="label">Fotos, 214 davon im Buch</span>
+              </div>
+              <div class="stat">
+                <span class="figure">2.310<span class="unit">m</span></span
+                ><span class="label">höchster Punkt am Felsenpass</span>
+              </div>
+            </div>
+
+            <div class="chart abs" style="--x: 15mm; --y: 170mm; --w: 175mm">
+              <p class="chart-title">Tage je Land</p>
+              <svg viewBox="0 0 175 12" style="width: 175mm; height: 12mm">
+                <rect x="0.00" y="0" width="22.73" height="12" rx="0.8" fill="#14262d" />
+                <text x="2.50" y="5.2" font-size="2.9" font-weight="700" fill="#ffffff">2 Tage</text>
+                <text x="2.50" y="9.3" font-size="2.6" fill="#ffffff">Deutschland</text>
+                <rect x="23.33" y="0" width="57.73" height="12" rx="0" fill="#22414b" />
+                <text x="25.83" y="5.2" font-size="2.9" font-weight="700" fill="#ffffff">5 Tage</text>
+                <text x="25.83" y="9.3" font-size="2.6" fill="#ffffff">Österreich</text>
+                <rect x="81.67" y="0" width="34.40" height="12" rx="0" fill="#4d7480" />
+                <text x="84.17" y="5.2" font-size="2.9" font-weight="700" fill="#ffffff">3 Tage</text>
+                <text x="84.17" y="9.3" font-size="2.6" fill="#ffffff">Slowenien</text>
+                <rect x="116.67" y="0" width="58.33" height="12" rx="0.8" fill="#a9c0c6" />
+                <text x="119.17" y="5.2" font-size="2.9" font-weight="700" fill="var(--tvb-color-ink)">5 Tage</text>
+                <text x="119.17" y="9.3" font-size="2.6" fill="var(--tvb-color-ink)">Kroatien</text>
+              </svg>
+            </div>
+            <div class="folio left"><b>6</b><i>·</i>Die Reise in Zahlen</div>
+          </div>
+        </div>
+        <div class="page right">
+          <div class="canvas">
+            <div class="chart abs" style="--x: 21mm; --y: 15mm; --w: 175mm">
+              <p class="chart-title">Kilometer pro Tag</p>
+              <svg viewBox="0 0 175 61" style="width: 175mm; height: 61mm">
+                <line x1="0" x2="175" y1="39.93" y2="39.93" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="0" y="38.93" font-size="2.3" fill="var(--tvb-color-muted)">200</text>
+                <line x1="0" x2="175" y1="25.87" y2="25.87" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="0" y="24.87" font-size="2.3" fill="var(--tvb-color-muted)">400</text>
+                <line x1="0" x2="175" y1="11.80" y2="11.80" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="0" y="10.80" font-size="2.3" fill="var(--tvb-color-muted)">600</text>
+                <path
+                  d="M0.00 54.00 V33.06 Q0.00 32.06 1.00 32.06 H8.61 Q9.61 32.06 9.61 33.06 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="4.81" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">1</text>
+                <text
+                  x="4.81"
+                  y="30.76"
+                  font-size="2.6"
+                  font-weight="700"
+                  text-anchor="middle"
+                  fill="var(--tvb-color-ink)"
+                >
+                  312 km
+                </text>
+                <line
+                  x1="11.81"
+                  x2="21.43"
+                  y1="54.00"
+                  y2="54.00"
+                  stroke="var(--tvb-color-rule-strong)"
+                  stroke-width="0.6"
+                />
+                <text x="16.62" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">2</text>
+                <text x="16.62" y="52.50" font-size="2.2" text-anchor="middle" fill="var(--tvb-color-muted)">
+                  Pause
+                </text>
+                <path
+                  d="M23.63 54.00 V41.92 Q23.63 40.92 24.63 40.92 H32.24 Q33.24 40.92 33.24 41.92 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="28.43" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">3</text>
+                <path
+                  d="M35.44 54.00 V52.05 Q35.44 51.05 36.44 51.05 H44.05 Q45.05 51.05 45.05 52.05 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="40.25" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">4</text>
+                <path
+                  d="M47.25 54.00 V48.25 Q47.25 47.25 48.25 47.25 H55.87 Q56.87 47.25 56.87 48.25 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="52.06" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">5</text>
+                <path
+                  d="M59.07 54.00 V53.73 Q59.07 52.73 60.07 52.73 H67.68 Q68.68 52.73 68.68 53.73 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="63.87" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">6</text>
+                <path
+                  d="M70.88 54.00 V39.24 Q70.88 38.24 71.88 38.24 H79.49 Q80.49 38.24 80.49 39.24 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="75.69" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">7</text>
+                <text
+                  x="75.69"
+                  y="36.94"
+                  font-size="2.6"
+                  font-weight="700"
+                  text-anchor="middle"
+                  fill="var(--tvb-color-ink)"
+                >
+                  224
+                </text>
+                <path
+                  d="M82.69 54.00 V50.50 Q82.69 49.50 83.69 49.50 H91.31 Q92.31 49.50 92.31 50.50 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="87.50" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">8</text>
+                <path
+                  d="M94.51 54.00 V52.33 Q94.51 51.33 95.51 51.33 H103.12 Q104.12 51.33 104.12 52.33 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="99.31" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">9</text>
+                <path
+                  d="M106.32 54.00 V44.31 Q106.32 43.31 107.32 43.31 H114.93 Q115.93 43.31 115.93 44.31 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="111.13" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">10</text>
+                <line
+                  x1="118.13"
+                  x2="127.75"
+                  y1="54.00"
+                  y2="54.00"
+                  stroke="var(--tvb-color-rule-strong)"
+                  stroke-width="0.6"
+                />
+                <text x="122.94" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">11</text>
+                <text x="122.94" y="52.50" font-size="2.2" text-anchor="middle" fill="var(--tvb-color-muted)">
+                  Pause
+                </text>
+                <path
+                  d="M129.95 54.00 V51.69 Q129.95 50.69 130.95 50.69 H138.56 Q139.56 50.69 139.56 51.69 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="134.75" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">12</text>
+                <path
+                  d="M141.76 54.00 V53.73 Q141.76 52.73 142.76 52.73 H150.37 Q151.37 52.73 151.37 53.73 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="146.57" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">13</text>
+                <path
+                  d="M153.57 54.00 V53.45 Q153.57 52.45 154.57 52.45 H162.19 Q163.19 52.45 163.19 53.45 V54.00 Z"
+                  fill="var(--tvb-accent)"
+                />
+                <text x="158.38" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">14</text>
+                <path
+                  d="M165.39 54.00 V9.00 Q165.39 8.00 166.39 8.00 H174.00 Q175.00 8.00 175.00 9.00 V54.00 Z"
+                  fill="var(--tvb-color-rule-strong)"
+                />
+                <text x="170.19" y="58.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">15</text>
+                <text
+                  x="170.19"
+                  y="6.70"
+                  font-size="2.6"
+                  font-weight="700"
+                  text-anchor="middle"
+                  fill="var(--tvb-color-ink)"
+                >
+                  654
+                </text>
+                <line x1="0" x2="175" y1="54" y2="54" stroke="var(--tvb-color-ink)" stroke-width="0.3" />
+                <text x="163.89" y="11.50" font-size="2.3" text-anchor="end" fill="var(--tvb-color-muted)">
+                  Heimweg
+                </text>
+              </svg>
+            </div>
+            <div class="chart abs" style="--x: 21mm; --y: 87mm; --w: 175mm">
+              <p class="chart-title">Unterwegs mit</p>
+              <svg viewBox="0 0 175 9" style="width: 175mm; height: 9mm">
+                <rect x="0.00" y="0" width="150.01" height="9" rx="0.8" fill="var(--tvb-color-transport-car)" />
+                <text x="3.00" y="5.9" font-size="3.2" font-weight="700" fill="#ffffff">Auto · 86 %</text>
+                <rect x="150.61" y="0" width="8.37" height="9" rx="0" fill="var(--tvb-color-transport-ferry)" />
+                <rect x="159.58" y="0" width="7.53" height="9" rx="0" fill="var(--tvb-color-transport-foot)" />
+                <rect x="167.71" y="0" width="7.29" height="9" rx="0.8" fill="var(--tvb-color-transport-bike)" />
+              </svg>
+              <div class="modes">
+                <span><i style="background: var(--tvb-color-transport-car)"></i><b>Auto</b> 1.612 km</span>
+                <span><i style="background: var(--tvb-color-transport-ferry)"></i><b>Fähre</b> 96 km</span>
+                <span><i style="background: var(--tvb-color-transport-foot)"></i><b>Zu Fuß</b> 87 km</span>
+                <span><i style="background: var(--tvb-color-transport-bike)"></i><b>Fahrrad</b> 78 km</span>
+              </div>
+            </div>
+            <div class="chart abs" style="--x: 21mm; --y: 124mm; --w: 175mm">
+              <p class="chart-title">Temperatur am Tag</p>
+              <svg viewBox="0 0 175 51" style="width: 175mm; height: 51mm">
+                <line x1="8" x2="159" y1="32.57" y2="32.57" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="6.5" y="33.47" font-size="2.3" text-anchor="end" fill="var(--tvb-color-muted)">10°</text>
+                <line x1="8" x2="159" y1="21.14" y2="21.14" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="6.5" y="22.04" font-size="2.3" text-anchor="end" fill="var(--tvb-color-muted)">20°</text>
+                <line x1="8" x2="159" y1="9.71" y2="9.71" stroke="var(--tvb-color-rule)" stroke-width="0.2" />
+                <text x="6.5" y="10.61" font-size="2.3" text-anchor="end" fill="var(--tvb-color-muted)">30°</text>
+                <path
+                  d="M8.00 22.29 L18.79 20.00 L29.57 24.57 L40.36 21.14 L51.14 17.71 L61.93 16.57 L72.71 13.14 L83.50 14.29 L94.29 15.43 L105.07 10.86 L115.86 9.71 L126.64 8.57 L137.43 9.71 L148.21 10.86 L159.00 13.14 L159.00 24.57 L148.21 21.14 L137.43 20.00 L126.64 20.00 L115.86 21.14 L105.07 22.29 L94.29 24.57 L83.50 25.71 L72.71 25.71 L61.93 28.00 L51.14 30.29 L40.36 32.57 L29.57 34.86 L18.79 31.43 L8.00 33.71 Z"
+                  fill="var(--tvb-color-tint)"
+                />
+                <path
+                  d="M8.00 22.29 L18.79 20.00 L29.57 24.57 L40.36 21.14 L51.14 17.71 L61.93 16.57 L72.71 13.14 L83.50 14.29 L94.29 15.43 L105.07 10.86 L115.86 9.71 L126.64 8.57 L137.43 9.71 L148.21 10.86 L159.00 13.14"
+                  fill="none"
+                  stroke="var(--tvb-accent)"
+                  stroke-width="0.7"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+                <circle cx="159.00" cy="13.14" r="1" fill="var(--tvb-accent)" stroke="#ffffff" stroke-width="0.5" />
+                <text x="161.20" y="14.04" font-size="2.5" font-weight="700" fill="var(--tvb-color-ink)">27° max</text>
+                <path
+                  d="M8.00 33.71 L18.79 31.43 L29.57 34.86 L40.36 32.57 L51.14 30.29 L61.93 28.00 L72.71 25.71 L83.50 25.71 L94.29 24.57 L105.07 22.29 L115.86 21.14 L126.64 20.00 L137.43 20.00 L148.21 21.14 L159.00 24.57"
+                  fill="none"
+                  stroke="var(--tvb-color-deep-soft)"
+                  stroke-width="0.7"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+                <circle
+                  cx="159.00"
+                  cy="24.57"
+                  r="1"
+                  fill="var(--tvb-color-deep-soft)"
+                  stroke="#ffffff"
+                  stroke-width="0.5"
+                />
+                <text x="161.20" y="25.47" font-size="2.5" font-weight="700" fill="var(--tvb-color-ink)">17° min</text>
+                <circle cx="126.64" cy="8.57" r="1.1" fill="var(--tvb-accent)" stroke="#ffffff" stroke-width="0.5" />
+                <text
+                  x="126.64"
+                  y="6.37"
+                  font-size="2.5"
+                  font-weight="700"
+                  text-anchor="middle"
+                  fill="var(--tvb-color-ink)"
+                >
+                  31° auf Bralovac
+                </text>
+                <text x="8.00" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">1</text>
+                <text x="18.79" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">2</text>
+                <text x="29.57" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">3</text>
+                <text x="40.36" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">4</text>
+                <text x="51.14" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">5</text>
+                <text x="61.93" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">6</text>
+                <text x="72.71" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">7</text>
+                <text x="83.50" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">8</text>
+                <text x="94.29" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">9</text>
+                <text x="105.07" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">10</text>
+                <text x="115.86" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">11</text>
+                <text x="126.64" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">12</text>
+                <text x="137.43" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">13</text>
+                <text x="148.21" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">14</text>
+                <text x="159.00" y="48.20" font-size="2.5" text-anchor="middle" fill="var(--tvb-color-muted)">15</text>
+                <line x1="8" x2="159" y1="44" y2="44" stroke="var(--tvb-color-ink)" stroke-width="0.3" />
+              </svg>
+            </div>
+            <div class="folio right">Die Reise in Zahlen<i>·</i><b>7</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

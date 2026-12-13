@@ -676,3 +676,25 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   gibt die Seiten in `textOverflowPages` zurück, bricht aber nicht ab.
 - Docker: `docker compose build` und ein Export im Container (Fixtures, amd64) liefen durch, gleiche
   Prüfwerte wie lokal. arm64 nicht gebaut.
+
+### Notizen aus Phase 2b
+
+- **Mockups** liegen unter `design/mockups/` (Übersicht `index.html`, Begründungen in
+  `design/mockups/README.md`): elf Buchseiten (Cover-Bogen, Titel, Reisende, Übersichtskarte,
+  Statistik, Kapitel, Eintrag mit Tageskopf, Bildseiten, Panorama, Textseite, Schluss) und drei
+  Editor-Ansichten (Übersicht, Seite mit Layout-Sheet, Seite mit Bildleiste). Alles synthetisch:
+  prozedurale Bilder, erfundene Karte als SVG. **Abnahme durch den Nutzer steht aus.**
+- **Theme-Tokens v1** in `packages/render/src/tokens.ts` (`THEME_TOKENS`, `ACCENT_PRESETS`,
+  `tokensToCss()`); `design/mockups/tokens.css` wird daraus erzeugt (`pnpm mockups:tokens`), ein Test
+  hält beide gleich. Die Druckkomponenten aus Phase 2 nutzen die Tokens noch nicht; das gehört zu
+  Phase 3/5.
+- **Transparenz:** Die ESLint-Regel exportiert ihre Muster (`CSS_PATTERNS`); `mockups.test.ts`
+  prüft damit die Druckdateien der Mockups (HTML, CSS, SVG).
+- **Auflösung:** Mit Originalen von 1440 px Kantenlänge (wie im Data-Repo) erreicht ein Panorama über
+  die Doppelseite nur ca. 88 dpi, eine quadratische Vollseite ca. 97 dpi, ein randabfallendes
+  Querformat auf einer Seite ca. 170 dpi. Auto-Layout (Phase 3) muss Panorama und Vollseite an die
+  dpi-Schwellen binden.
+- **Cover-Maße** im Mockup sind geschätzt (Rücken 14 mm, Einschlag 18 mm); verbindlich erst mit den
+  epubli-Angaben in Phase 6.
+- Werkzeuge: `pnpm mockups:assets`, `pnpm mockups:tokens`, `pnpm mockups:render [-- --guides
+  --accent petrol --pdf --only 07 --out <dir>]`; Ausgabe nach `design/mockups/out/` (gitignored).

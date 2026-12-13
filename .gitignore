@@ -13,3 +13,6 @@ fixtures/data/
 # Buchprojekte (Volume) – nur der Ordner selbst ist im Repo
 books/*
 !books/.gitkeep
+
+# Gerenderte Mockups (pnpm mockups:render)
+design/mockups/out/

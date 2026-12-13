@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>07 · Eintrag mit Tageskopf</title>
+    <link rel="stylesheet" href="../book.css" />
+  </head>
+  <body class="stage">
+    <div class="view spread">
+      <div class="sheet spread" data-layout="spread">
+        <!-- Linke Seite: Tageskopf, Text, Mosaik -->
+        <div class="page left">
+          <div class="canvas">
+            <div class="dayhead abs" style="--x: 15mm; --y: 15mm; --w: 175mm">
+              <div class="progress" style="--p: 70%">
+                <div class="track"></div>
+                <div class="done"></div>
+                <span class="label" style="left: 0">Deutschland</span>
+                <span class="label" style="left: 13.33%">Österreich</span>
+                <span class="label" style="left: 46.67%">Slowenien</span>
+                <span class="label accent" style="left: 66.67%; color: var(--tvb-accent)">Kroatien</span>
+                <span class="tick country" style="left: 0"></span>
+                <span class="tick done-tick" style="left: 6.67%"></span>
+                <span class="tick country" style="left: 13.33%"></span>
+                <span class="tick done-tick" style="left: 20%"></span>
+                <span class="tick done-tick" style="left: 26.67%"></span>
+                <span class="tick done-tick" style="left: 33.33%"></span>
+                <span class="tick done-tick" style="left: 40%"></span>
+                <span class="tick country" style="left: 46.67%"></span>
+                <span class="tick done-tick" style="left: 53.33%"></span>
+                <span class="tick done-tick" style="left: 60%"></span>
+                <span class="tick country" style="left: 66.67%"></span>
+                <span class="tick" style="left: 73.33%"></span>
+                <span class="tick" style="left: 80%"></span>
+                <span class="tick" style="left: 86.67%"></span>
+                <span class="tick" style="left: 93.33%"></span>
+                <span class="tick country" style="left: 100%"></span>
+                <span class="now"></span>
+              </div>
+            </div>
+
+            <div class="abs daybadge" style="--x: 15mm; --y: 30mm">
+              <span class="n">11</span>
+              <span class="of">Tag<br />von 15</span>
+            </div>
+            <div
+              class="land"
+              data-land="hr"
+              data-dots="44,34;30,52"
+              data-now="60,62"
+              style="left: 166mm; top: 26mm; width: 24mm; height: 24mm"
+            ></div>
+
+            <div class="abs" style="--x: 15mm; --y: 47mm; --w: 145mm">
+              <p class="kicker">
+                Donnerstag, 12. Juni 2025 &nbsp;<img class="flag" src="../assets/flags/hr.svg" alt="" />&nbsp;
+                <span class="ink">Kroatien · Fährhafen Lučica</span>
+              </p>
+              <h1 class="title" style="margin-top: 2.2mm">Warten auf die Fähre</h1>
+              <div class="metarow" style="margin-top: 3mm">
+                <span><i data-icon="sun"></i><b>29 °C</b> sonnig</span>
+                <span><i data-icon="route"></i><b>152 km</b> gefahren</span>
+                <span><i data-icon="ferry"></i><b>1 h 40 min</b> Überfahrt</span>
+                <span><i data-icon="camera"></i><b>64</b> Fotos</span>
+              </div>
+            </div>
+            <div class="rule hair abs" style="--x: 15mm; --y: 74mm; --w: 175mm"></div>
+
+            <div class="body cols-2 abs" style="--x: 15mm; --y: 78.5mm; --w: 175mm; --h: 52mm">
+              <p class="initial">
+                Um halb sieben standen wir am Kai, und die Fähre stand nicht da. Ein Schild in drei Sprachen erklärte,
+                dass die Abfahrt »je nach Wind« erfolge. Der Wind selbst wusste davon offenbar nichts: Das Wasser lag
+                glatt wie eine Tischplatte, nur ein paar Möwen zogen Kreise über den Fischerbooten.
+              </p>
+              <p>
+                Also Kaffee. Die kleine Bar am Hafen öffnete um sieben, der Wirt stellte uns zwei Tassen hin, ohne zu
+                fragen, und zeigte auf die Insel am Horizont. Bralovac, sagte er, sei die schönste von allen – man müsse
+                nur hinkommen. Wir blieben drei Stunden. Jonas zählte die Lastwagen in der Warteschlange, ich zeichnete
+                die Boote ab und schrieb Postkarten, die wir am Ende doch nicht abgeschickt haben.
+              </p>
+              <p>
+                Kurz nach zehn tauchte sie dann auf, rostig und gemächlich. Die Überfahrt dauerte eine Stunde und
+                vierzig Minuten. Wir saßen oben an Deck, bis die Insel aus einem blauen Strich zu Hügeln, Olivenbäumen
+                und einem Kirchturm wurde.
+              </p>
+            </div>
+
+            <div
+              class="mosaic"
+              style="
+                left: 15mm;
+                top: 135mm;
+                width: 175mm;
+                height: 59mm;
+                grid-template-columns: 1.72fr 1fr;
+                grid-template-rows: 1fr 1fr;
+              "
+            >
+              <div class="cell" style="grid-row: span 2"><img src="../assets/img/bucht-camper.jpg" alt="" /></div>
+              <div class="cell"><img src="../assets/img/altstadt.jpg" alt="" /></div>
+              <div class="cell"><img src="../assets/img/meer-sonnenuntergang.jpg" alt="" /></div>
+            </div>
+
+            <div class="folio left"><b>84</b><i>·</i>Kroatien</div>
+          </div>
+        </div>
+
+        <!-- Rechte Seite: Bildseite mit randabfallendem Querformat -->
+        <div class="page right">
+          <div class="canvas">
+            <div class="img" style="--x: 0; --y: 0; --w: 211mm; --h: 121mm; --fy: 60%">
+              <img src="../assets/img/kueste-mittag.jpg" alt="" />
+            </div>
+            <p class="caption abs" style="--x: 21mm; --y: 125mm; --w: 120mm">
+              <b>Mittag am Kai.</b> Die Fähre nach Bralovac kam mit drei Stunden Verspätung – Zeit genug für die Bucht
+              hinter dem Hafen.
+            </p>
+            <div class="img" style="--x: 21mm; --y: 136mm; --w: 41mm; --h: 58mm">
+              <img src="../assets/img/leuchtturm.jpg" alt="" />
+            </div>
+            <div class="img" style="--x: 64mm; --y: 136mm; --w: 132mm; --h: 58mm; --fy: 40%">
+              <img src="../assets/img/tal-fluss.jpg" alt="" />
+            </div>
+            <div class="folio right">Warten auf die Fähre<i>·</i><b>85</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

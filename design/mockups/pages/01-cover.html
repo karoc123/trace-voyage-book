@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>01 · Cover-Bogen</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      /* Schätzmaße Hardcover: Einschlag 18 · Rückseite 205 · Rücken 14 · Vorderseite 205 · Einschlag 18.
+         Die echten Werte liefert der Druckdienstleister je Seitenzahl (PLAN §1 / Phase 6). */
+      body {
+        --cover-w: 460mm;
+        --cover-h: 241mm;
+      }
+      .cover-title {
+        font-size: 44pt;
+        font-weight: 800;
+        line-height: 0.9;
+        letter-spacing: -0.03em;
+        color: var(--tvb-color-on-deep);
+        white-space: nowrap;
+      }
+      .spine {
+        position: absolute;
+        left: 223mm;
+        top: 18mm;
+        width: 14mm;
+        height: 205mm;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .spine > div {
+        transform: rotate(90deg);
+        white-space: nowrap;
+        display: flex;
+        gap: 5mm;
+        align-items: baseline;
+        font-size: 10pt;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: var(--tvb-color-on-deep);
+      }
+      .spine span {
+        font-size: 7pt;
+        font-weight: 700;
+        letter-spacing: var(--tvb-tracking-kicker);
+        text-transform: uppercase;
+        color: var(--tvb-color-on-deep-muted);
+      }
+      .strip {
+        position: absolute;
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 2mm;
+      }
+      .strip img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .g-line {
+        position: absolute;
+        border-left: 0.15mm dashed #00a3e0;
+        top: 0;
+        bottom: 0;
+      }
+      .g-hline {
+        position: absolute;
+        border-top: 0.15mm dashed #00a3e0;
+        left: 0;
+        right: 0;
+      }
+      .g-tag {
+        position: absolute;
+        font: 600 5pt var(--tvb-font-family);
+        color: #00a3e0;
+        background: #ffffff;
+        padding: 0.3mm 0.8mm;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view cover">
+      <div class="sheet" data-layout="cover" style="width: 460mm; height: 241mm" data-barcode="30,176,50,35">
+        <div class="canvas" style="width: 460mm; height: 241mm">
+          <!-- Rückseite: Papierkarte der ganzen Route -->
+          <div class="map" data-map="rueckseite" style="left: 0; top: 0; width: 223mm; height: 141mm"></div>
+          <!-- Vorderseite: Querformat oben -->
+          <div class="img" style="--x: 237mm; --y: 0; --w: 223mm; --h: 141mm; --fy: 70%">
+            <img src="../assets/img/bergsee-abend.jpg" alt="" />
+          </div>
+          <!-- Durchgehendes Band und Rücken -->
+          <div class="fill deep" style="--x: 0; --y: 141mm; --w: 460mm; --h: 100mm"></div>
+          <div class="fill deep" style="--x: 223mm; --y: 0; --w: 14mm; --h: 241mm"></div>
+          <div class="fill accent" style="--x: 0; --y: 141mm; --w: 460mm; --h: 1.4mm"></div>
+
+          <div class="spine">
+            <div>Alpen-Adria-Runde <span>2025</span></div>
+          </div>
+
+          <!-- Vorderseite: Titelblock -->
+          <p class="kicker abs" style="--x: 252mm; --y: 151mm">Ein Reisebuch · Juni 2025</p>
+          <h1 class="cover-title abs" style="--x: 251mm; --y: 157mm">Alpen-Adria-Runde</h1>
+          <p class="lead abs" style="--x: 252mm; --y: 176mm; color: var(--tvb-color-on-deep-muted)">
+            Mara Beispiel &amp; Jonas Testmann
+          </p>
+          <div class="strip" style="left: 252mm; top: 189mm; width: 175mm; height: 20mm">
+            <img src="../assets/img/altstadt.jpg" alt="" />
+            <img src="../assets/img/passstrasse.jpg" alt="" />
+            <img src="../assets/img/kueste-mittag.jpg" alt="" />
+            <img src="../assets/img/bucht-camper.jpg" alt="" />
+            <img src="../assets/img/meer-sonnenuntergang.jpg" alt="" />
+          </div>
+
+          <!-- Rückseite: Klappentext und Kennzahlen, Barcode-Zone links unten frei -->
+          <p class="lead abs" style="--x: 90mm; --y: 152mm; --w: 118mm; color: var(--tvb-color-on-deep)">
+            Fünfzehn Tage im Juni: über den Felsenpass, durch das Tal der Mühlen, mit der Fähre nach Bralovac und unter
+            Segeln bis Pelin.
+          </p>
+          <div class="stats abs on-deep" style="--x: 90mm; --y: 182mm; --w: 118mm; --cols: 3">
+            <div class="stat">
+              <span class="figure on-deep" style="font-size: 18pt">15</span><span class="label">Tage</span>
+            </div>
+            <div class="stat">
+              <span class="figure on-deep" style="font-size: 18pt">4</span><span class="label">Länder</span>
+            </div>
+            <div class="stat">
+              <span class="figure on-deep" style="font-size: 18pt">1.873<span class="unit">km</span></span
+              ><span class="label">unterwegs</span>
+            </div>
+          </div>
+          <div
+            class="fill"
+            style="--x: 30mm; --y: 176mm; --w: 50mm; --h: 35mm; background: var(--tvb-color-paper)"
+          ></div>
+
+          <!-- Hilfslinien: Einschlag, Falz, Rücken -->
+          <div class="guide-only">
+            <div class="g-line" style="left: 18mm"></div>
+            <div class="g-line" style="left: 223mm"></div>
+            <div class="g-line" style="left: 237mm"></div>
+            <div class="g-line" style="left: 442mm"></div>
+            <div class="g-hline" style="top: 18mm"></div>
+            <div class="g-hline" style="top: 223mm"></div>
+            <div class="guide-safe" style="left: 30mm; top: 30mm; width: 181mm; height: 181mm"></div>
+            <div class="guide-safe" style="left: 249mm; top: 30mm; width: 181mm; height: 181mm"></div>
+            <span class="g-tag" style="left: 19mm; top: 19mm">Einschlag 18 mm</span>
+            <span class="g-tag" style="left: 120mm; top: 19mm">Rückseite 205 mm</span>
+            <span class="g-tag" style="left: 224mm; top: 226mm">Rücken ≈ 14 mm</span>
+            <span class="g-tag" style="left: 330mm; top: 19mm">Vorderseite 205 mm</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

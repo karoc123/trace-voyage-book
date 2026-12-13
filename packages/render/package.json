@@ -6,7 +6,8 @@
   "description": "React-Komponenten, die Buchseiten in echten Millimetern zeichnen (Editor und Druck).",
   "exports": {
     ".": "./src/index.ts",
-    "./fonts": "./src/fonts.ts"
+    "./fonts": "./src/fonts.ts",
+    "./tokens": "./src/tokens.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

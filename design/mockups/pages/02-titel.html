@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>02 · Titelseite</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      .booktitle {
+        font-size: 66pt;
+        font-weight: 800;
+        line-height: 0.88;
+        letter-spacing: -0.035em;
+      }
+      .countries {
+        display: flex;
+        gap: 5mm;
+        font-size: var(--tvb-size-meta);
+        font-weight: 600;
+        color: var(--tvb-color-ink-soft);
+      }
+      .countries span {
+        display: inline-flex;
+        align-items: center;
+        gap: 1.6mm;
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view">
+      <div class="sheet" data-layout="right">
+        <div class="canvas">
+          <p class="kicker abs" style="--x: 21mm; --y: 17mm">Ein Reisebuch von Mara &amp; Jonas</p>
+          <h1 class="booktitle abs" style="--x: 19.5mm; --y: 25mm; --w: 175mm">Alpen-<br />Adria-<br />Runde</h1>
+          <p class="title-s abs muted" style="--x: 21mm; --y: 99mm; font-weight: 600">2.–16. Juni 2025</p>
+
+          <div class="sig" data-map="signatur" style="left: 92mm; top: 70mm; width: 104mm; height: 59.9mm"></div>
+
+          <div class="countries abs" style="--x: 21mm; --y: 156mm">
+            <span><img class="flag" src="../assets/flags/de.svg" alt="" />Deutschland</span>
+            <span><img class="flag" src="../assets/flags/at.svg" alt="" />Österreich</span>
+            <span><img class="flag" src="../assets/flags/si.svg" alt="" />Slowenien</span>
+            <span><img class="flag" src="../assets/flags/hr.svg" alt="" />Kroatien</span>
+          </div>
+          <div class="stats abs" style="--x: 21mm; --y: 166mm; --w: 175mm; --cols: 4">
+            <div class="stat"><span class="figure">15</span><span class="label">Tage</span></div>
+            <div class="stat"><span class="figure">4</span><span class="label">Länder</span></div>
+            <div class="stat">
+              <span class="figure">1.873<span class="unit">km</span></span
+              ><span class="label">unterwegs</span>
+            </div>
+            <div class="stat"><span class="figure">1.248</span><span class="label">Fotos</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

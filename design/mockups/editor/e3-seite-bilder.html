@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Editor · Seite · Bilder</title>
+    <link rel="stylesheet" href="./editor.css" />
+  </head>
+  <body>
+    <div class="app">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="dots"><span></span><span></span></span>
+      </div>
+
+      <div class="appbar">
+        <button class="iconbtn" aria-label="Zur Übersicht"><i class="ui-icon" data-ui="back"></i></button>
+        <div class="titles">
+          <div class="t1">Warten auf die Fähre</div>
+          <div class="t2">Tag 11 · Seite 85 von 112</div>
+        </div>
+        <button class="iconbtn" aria-label="Rückgängig"><i class="ui-icon" data-ui="undo"></i></button>
+        <button class="iconbtn dim" aria-label="Wiederholen"><i class="ui-icon" data-ui="redo"></i></button>
+      </div>
+
+      <div class="pagebar">
+        <span class="segmented">
+          <span class="on"><i class="ui-icon s" data-ui="single"></i>Seite</span>
+          <span><i class="ui-icon s" data-ui="pages"></i>Doppelseite</span>
+        </span>
+        <span class="chip"><span class="count">85</span> · rechts</span>
+      </div>
+
+      <div class="scroll">
+        <div class="stagepage">
+          <!-- Rechte Seite der Doppelseite 84/85; Slot in mm der beschnittenen Seite -->
+          <div class="thumb" data-src="../pages/07-eintrag.html" data-w="410" data-h="205" data-cx="205" data-cw="205">
+            <div class="slot target" style="--x: 18; --y: 133; --w: 41; --h: 58">
+              <span class="tag"><i class="ui-icon s" data-ui="swap"></i>Hier tauschen</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sheet-ui">
+        <div class="handle"></div>
+        <div class="tabs">
+          <span>Layout</span>
+          <span class="on">Bilder</span>
+          <span>Eintrag</span>
+          <span>Seite</span>
+        </div>
+        <div class="sheet-body">
+          <p class="hint">
+            <b>„Altstadt“ gewählt.</b> Tippe auf einen Platz in der Seite, um es einzusetzen oder zu tauschen.
+          </p>
+          <div class="strip">
+            <div class="photo here">
+              <div class="pic">
+                <img src="../assets/img/kueste-mittag.jpg" alt="" />
+                <span class="mark"
+                  ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                ></span>
+              </div>
+              Küste
+            </div>
+            <div class="photo picked">
+              <div class="pic">
+                <img src="../assets/img/altstadt.jpg" alt="" />
+                <span class="mark pageref">S. 84</span>
+              </div>
+              Altstadt
+            </div>
+            <div class="photo here">
+              <div class="pic">
+                <img src="../assets/img/leuchtturm.jpg" alt="" />
+                <span class="mark"
+                  ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                ></span>
+              </div>
+              Leuchtturm
+            </div>
+            <div class="photo removed">
+              <div class="pic">
+                <img src="../assets/img/gipfelkreuz.jpg" alt="" />
+                <span class="mark restore"><i class="ui-icon s" data-ui="restore"></i></span>
+              </div>
+              Gipfelkreuz
+            </div>
+            <div class="photo">
+              <div class="pic">
+                <img src="../assets/img/bucht-camper.jpg" alt="" />
+                <span class="mark pageref">S. 84</span>
+              </div>
+              Camper
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn ghost"><i class="ui-icon s" data-ui="crop"></i>Ausschnitt</button>
+            <button class="btn ghost"><i class="ui-icon s" data-ui="trash"></i>Entfernen</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="./editor.js"></script>
+    <script src="../thumbs.js"></script>
+  </body>
+</html>

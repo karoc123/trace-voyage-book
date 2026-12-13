@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>04 · Übersichtskarte</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      /* Die Karte liegt einmal über den ganzen Bogen; jede Seite zeigt ihren Ausschnitt. */
+      .spreadmap {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 416mm;
+        height: 211mm;
+      }
+      .page.right .spreadmap {
+        left: -205mm;
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view spread">
+      <div class="sheet spread" data-layout="spread">
+        <div class="page left">
+          <div class="canvas">
+            <div class="map spreadmap" data-map="uebersicht" data-span></div>
+
+            <div class="abs" style="--x: 15mm; --y: 128mm; --w: 92mm">
+              <p class="kicker">Die Route</p>
+              <h1 class="display-s" style="margin-top: 2.5mm">1.873 km<br />durch vier Länder</h1>
+              <p class="lead" style="margin-top: 3.5mm">
+                Von Lindenbach über den Felsenpass bis zur Insel Bralovac – fünfzehn Tage, elf Stationen und eine Fähre,
+                die auf sich warten ließ.
+              </p>
+            </div>
+
+            <div class="pin" style="--x: 40mm; --y: 58mm"><img src="../assets/img/altstadt.jpg" alt="" /><b>1</b></div>
+            <div class="pin" style="--x: 80mm; --y: 82mm">
+              <img src="../assets/img/passstrasse.jpg" alt="" /><b>2</b>
+            </div>
+            <div class="pin" style="--x: 128mm; --y: 100mm">
+              <img src="../assets/img/bergsee-abend.jpg" alt="" /><b>3</b>
+            </div>
+
+            <div class="folio left"><b>4</b><i>·</i>Die Route</div>
+          </div>
+        </div>
+        <div class="page right">
+          <div class="canvas">
+            <div class="map spreadmap" data-map="uebersicht" data-span></div>
+
+            <div class="pin" style="--x: 86mm; --y: 66mm"><img src="../assets/img/tal-fluss.jpg" alt="" /><b>6</b></div>
+            <div class="pin" style="--x: 112mm; --y: 140mm">
+              <img src="../assets/img/kueste-mittag.jpg" alt="" /><b>9</b>
+            </div>
+            <div class="pin" style="--x: 160mm; --y: 150mm">
+              <img src="../assets/img/leuchtturm.jpg" alt="" /><b>11</b>
+            </div>
+
+            <div class="abs legendbox" style="--x: 150mm; --y: 22mm; --w: 46mm">
+              <p class="kicker ink" style="margin-bottom: 2.6mm">Unterwegs</p>
+              <div class="legend">
+                <span
+                  ><svg viewBox="0 0 30 6">
+                    <path d="M1 3H29" stroke="#ffffff" stroke-width="5" stroke-linecap="round" />
+                    <path d="M1 3H29" stroke="var(--tvb-accent)" stroke-width="2.6" stroke-linecap="round" /></svg
+                  >Auto · 1.612 km</span
+                >
+                <span
+                  ><svg viewBox="0 0 30 6">
+                    <path d="M1 3H29" stroke="#ffffff" stroke-width="5" stroke-linecap="round" />
+                    <path
+                      d="M1 3H29"
+                      stroke="var(--tvb-accent)"
+                      stroke-width="2.6"
+                      stroke-dasharray="5 3.5"
+                      stroke-linecap="butt"
+                    /></svg
+                  >Fähre · 96 km</span
+                >
+                <span
+                  ><svg viewBox="0 0 30 6">
+                    <path d="M1 3H29" stroke="#ffffff" stroke-width="5" stroke-linecap="round" />
+                    <path
+                      d="M1 3H29"
+                      stroke="var(--tvb-accent)"
+                      stroke-width="2.6"
+                      stroke-dasharray="0.1 4.2"
+                      stroke-linecap="round"
+                    /></svg
+                  >Zu Fuß · 87 km</span
+                >
+                <span
+                  ><svg viewBox="0 0 30 6">
+                    <path
+                      d="M1 3H29"
+                      stroke="var(--tvb-color-rule-strong)"
+                      stroke-width="1.8"
+                      stroke-dasharray="0.1 3.4"
+                      stroke-linecap="round"
+                    /></svg
+                  >Heimweg</span
+                >
+              </div>
+              <div class="scalebar" style="margin-top: 4mm">
+                <svg viewBox="0 0 160 14" style="width: 40mm; height: 3.5mm; display: block">
+                  <rect x="0" y="0" width="40" height="3" fill="var(--tvb-color-ink)" />
+                  <rect
+                    x="40"
+                    y="0"
+                    width="40"
+                    height="3"
+                    fill="#ffffff"
+                    stroke="var(--tvb-color-ink)"
+                    stroke-width="0.6"
+                  />
+                  <rect x="80" y="0" width="80" height="3" fill="var(--tvb-color-ink)" />
+                  <text x="0" y="12" font-size="7" fill="var(--tvb-color-ink-soft)">0</text>
+                  <text x="80" y="12" font-size="7" fill="var(--tvb-color-ink-soft)" text-anchor="middle">50</text>
+                  <text x="160" y="12" font-size="7" fill="var(--tvb-color-ink-soft)" text-anchor="end">100 km</text>
+                </svg>
+              </div>
+            </div>
+
+            <p class="caption abs" style="--x: 136mm; --y: 186mm; --w: 60mm; text-align: right">
+              Kartendaten © OpenStreetMap-Mitwirkende
+            </p>
+            <div class="folio right">Die Route<i>·</i><b>5</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

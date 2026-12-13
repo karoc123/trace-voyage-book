@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>08 · Bildseiten</title>
+    <link rel="stylesheet" href="../book.css" />
+    <style>
+      .num {
+        display: inline-block;
+        min-width: 4mm;
+        font-weight: 800;
+        color: var(--tvb-accent);
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <div class="view spread">
+      <div class="sheet spread" data-layout="spread">
+        <!-- Links: Diptychon aus zwei Hochformaten, randabfallend -->
+        <div class="page left">
+          <div class="canvas">
+            <div class="img" style="--x: 0; --y: 0; --w: 105mm; --h: 211mm">
+              <img src="../assets/img/wald-licht.jpg" alt="" />
+            </div>
+            <div class="img" style="--x: 107mm; --y: 0; --w: 104mm; --h: 211mm">
+              <img src="../assets/img/wasserfall.jpg" alt="" />
+            </div>
+          </div>
+        </div>
+        <!-- Rechts: ruhige Galerie mit Bildunterschriften -->
+        <div class="page right">
+          <div class="canvas">
+            <div class="img" style="--x: 21mm; --y: 15mm; --w: 175mm; --h: 98.5mm">
+              <img src="../assets/img/bergmorgen.jpg" alt="" />
+            </div>
+            <p class="caption abs" style="--x: 21mm; --y: 116mm; --w: 120mm">
+              <b>Kurz nach sechs am Felsenpass.</b> Die Sonne erreicht die Hütte eine Stunde später als das Tal.
+            </p>
+            <div class="img" style="--x: 21mm; --y: 128mm; --w: 85.5mm; --h: 48mm">
+              <img src="../assets/img/bergsee-abend.jpg" alt="" />
+            </div>
+            <div class="img" style="--x: 110.5mm; --y: 128mm; --w: 85.5mm; --h: 48mm">
+              <img src="../assets/img/passstrasse.jpg" alt="" />
+            </div>
+            <p class="caption abs" style="--x: 21mm; --y: 179mm; --w: 85.5mm">
+              <b>Grünsee am Abend.</b> Nach dem Gewitter war der See für zehn Minuten ganz still.
+            </p>
+            <p class="caption abs" style="--x: 110.5mm; --y: 179mm; --w: 85.5mm">
+              <b>Serpentinen.</b> 48 Kehren bis zur Passhöhe, gezählt von Jonas.
+            </p>
+            <p class="caption abs" style="--x: 21mm; --y: 188mm; --w: 140mm">
+              <span class="num">←</span><b>Linke Seite:</b> Morgenlicht im Wald von Sotor · Der Wasserfall hinter der
+              alten Mühle
+            </p>
+            <div class="folio right">Österreich<i>·</i><b>41</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../assets/map/karten.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>
