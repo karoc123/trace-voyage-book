@@ -7,7 +7,21 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument, PDFName, PDFNumber, StandardFonts } from 'pdf-lib';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildDemoBook, getFormat, mmToPt } from '@tvb/core';
+import {
+  buildAutoBook,
+  buildDemoBook,
+  fewerImagesOption,
+  getFormat,
+  mmToPt,
+  pageImageSlots,
+  pageSide,
+  pageSizeMm,
+  pullImageCheck,
+  pullImageToPage,
+  removeImageFromPage,
+  type Book,
+  type TripDetail,
+} from '@tvb/core';
 import { generateFixture } from '@tvb/fixtures';
 import { buildApp, internalBaseUrl } from '../app.ts';
 import { BookStore } from '../books/store.ts';
@@ -264,4 +278,114 @@ describe('Export Ende-zu-Ende', () => {
       await app.close();
     }
   }, 120_000);
+  // Druckprüfung nach Bildverschiebungen: „ein Bild weniger“ (auch mit neuer Seite) und „auf diese
+  // Seite holen“ (auch von einer Einzelbildseite, die dann wegfällt) mehrfach hintereinander, so
+  // dass Seiten links/rechts wechseln. Danach PDF-Prüfung und Ränderprüfung wie bei check-edges.
+  it('druckt nach vielen Bildverschiebungen randgenau (Seitenwechsel links/rechts)', async (ctx) => {
+    if (!browser) return ctx.skip();
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'tvb-moves-'));
+    const fixture = await generateFixture({ outDir: path.join(dir, 'data') });
+    const config = {
+      host: '127.0.0.1',
+      port: 0,
+      dataDir: path.join(dir, 'data'),
+      booksDir: path.join(dir, 'books'),
+      cacheDir: path.join(dir, 'cache'),
+      webDistDir: webDist,
+      imageConcurrency: 2,
+      mapDownload: false,
+    };
+    const reader = new DataRepoReader(config.dataDir);
+    const images = new ImageService({ tripsDir: reader.tripsDir, cacheDir: config.cacheDir, concurrency: 2 });
+    const trip = await enrichTrip((await reader.readTrip(fixture.tripId))!, images);
+    const original = buildAutoBook({ id: 'verschoben1', trip }).book;
+    const { book, log } = shuffleImages(original, trip, 12);
+    expect(log.filter((l) => l.startsWith('weniger')).length, log.join('\n')).toBeGreaterThanOrEqual(4);
+    expect(log.filter((l) => l.startsWith('holen')).length, log.join('\n')).toBeGreaterThanOrEqual(4);
+    const sideBefore = new Map(original.pages.map((p, i) => [p.id, pageSide(i)]));
+    const switched = book.pages.filter((p, i) => sideBefore.has(p.id) && sideBefore.get(p.id) !== pageSide(i));
+    expect(switched.length).toBeGreaterThan(0);
+
+    const store = new BookStore(config.booksDir);
+    await store.save(book);
+    const app = await buildApp(config);
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const result = await runExport({ store, baseUrl: () => internalBaseUrl(app) }, 'verschoben1', {
+        contactSheet: false,
+      });
+      expect(result.check.issues).toEqual([]);
+      expect(result.check.pageCount).toBe(book.pages.length);
+      if (!(await hasPdftoppm())) return;
+      const edges = await pdfEdges(path.join(config.booksDir, 'verschoben1', 'exports', 'innenteil.pdf'));
+      expect(edges.filter((e) => e.hairlines.length > 0)).toEqual([]);
+      // Wo ein Bild an den Bogenrand reicht, ist im Druck kein weißer Rand.
+      const { w: W, h: H } = pageSizeMm(quadrat);
+      const touching: string[] = [];
+      book.pages.forEach((p, i) => {
+        const frames = pageImageSlots(p).flatMap(([id]) => (p.frames?.[id] ? [p.frames[id]] : []));
+        const white = edges[i]!.whiteMm;
+        const reach = {
+          left: frames.some((f) => f.x <= 0.01),
+          right: frames.some((f) => f.x + f.w >= W - 0.01),
+          top: frames.some((f) => f.y <= 0.01),
+          bottom: frames.some((f) => f.y + f.h >= H - 0.01),
+        };
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          if (!reach[edge]) continue;
+          touching.push(`${i + 1}:${edge}`);
+          expect(white[edge], `Seite ${i + 1} (${p.layoutId}, ${pageSide(i)}) ${edge}`).toBe(0);
+        }
+      });
+      expect(touching.length).toBeGreaterThan(40);
+    } finally {
+      await app.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
+
+/**
+ * Verschiebt Bilder mehrfach: abwechselnd „ein Bild weniger“ (jeder zweite Fall mit neuer Seite und
+ * nicht der besten Aufteilung) und „auf diese Seite holen“ (bevorzugt von einer Einzelbildseite).
+ */
+function shuffleImages(start: Book, trip: TripDetail, steps: number): { book: Book; log: string[] } {
+  let book = start;
+  const log: string[] = [];
+  for (let n = 0; n < steps; n++) {
+    if (n % 2 === 0) {
+      const pages = book.pages.filter(
+        (p) => p.layoutId === 'auto-photos' && pageImageSlots(p).length >= 2 && fewerImagesOption(book, trip, p.id),
+      );
+      const page = pages[(n * 3) % Math.max(1, pages.length)];
+      if (!page) continue;
+      const opt = fewerImagesOption(book, trip, page.id)!;
+      const target = n % 4 === 0 ? ({ kind: 'new' } as const) : opt.target;
+      const next = removeImageFromPage(book, trip, page.id, { media: opt.media, target }, opt.alternatives.at(-1));
+      if (next !== book) log.push(`weniger ${page.id} → ${target.kind}`);
+      book = next;
+      continue;
+    }
+    const targets = book.pages.filter((p) => p.entryId && (p.layoutId === 'auto-photos' || p.layoutId === 'auto-day'));
+    let done = false;
+    for (const single of [true, false]) {
+      for (let k = 0; k < targets.length && !done; k++) {
+        const target = targets[(n * 5 + k) % targets.length]!;
+        for (const source of book.pages) {
+          if (done || source === target || source.entryId !== target.entryId || source.layoutId !== 'auto-photos') {
+            continue;
+          }
+          const slots = pageImageSlots(source);
+          if (single !== (slots.length === 1)) continue;
+          const media = slots.find(([, m]) => pullImageCheck(book, trip, target.id, m).ok)?.[1];
+          if (!media) continue;
+          book = pullImageToPage(book, trip, target.id, media);
+          log.push(`holen ${source.id} → ${target.id}`);
+          done = true;
+        }
+      }
+      if (done) break;
+    }
+  }
+  return { book, log };
+}

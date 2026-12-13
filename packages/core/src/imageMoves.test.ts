@@ -11,8 +11,9 @@ import {
   settledPageCount,
 } from './autoBook.ts';
 import { BookSchema, type Book, type Page } from './book.ts';
-import { getFormat, pageCountIssues, pageSizeMm } from './formats.ts';
+import { getFormat, pageCountIssues, pageSide, pageSizeMm } from './formats.ts';
 import { fewerImagesOption, pullImageCheck, pullImageToPage, removeImageFromPage } from './imageMoves.ts';
+import { contentBoxMm } from './layouts.ts';
 import { insertPage } from './pageOps.ts';
 import type { TripDetail, TripEntry } from './trip.ts';
 
@@ -329,5 +330,85 @@ describe('Manuelle Seiten eines Eintrags', { timeout: 30_000 }, () => {
     expect(manualEntryPages(moved, other)).toBe(0);
     // Neusetzen ersetzt sie
     expect(manualEntryPages(relayoutEntry(moved, trip, id), id)).toBe(0);
+  });
+});
+
+describe('Viele Bildverschiebungen hintereinander', { timeout: 60_000 }, () => {
+  /** „Ein Bild weniger“ auf der n-ten passenden Bildseite; jeder zweite Schritt mit neuer Seite. */
+  function fewerStep(b: Book, n: number): { book: Book; what: string } | null {
+    const pages = photoPages(b, 2).filter((p) => fewerImagesOption(b, trip, p.id));
+    const page = pages[(n * 3) % pages.length];
+    if (!page) return null;
+    const opt = fewerImagesOption(b, trip, page.id)!;
+    const target = n % 4 === 0 ? ({ kind: 'new' } as const) : opt.target;
+    // Nicht immer die beste Aufteilung: gewählte Rahmen werden übernommen.
+    const next = removeImageFromPage(b, trip, page.id, { media: opt.media, target }, opt.alternatives.at(-1));
+    return next === b ? null : { book: next, what: `weniger ${page.id} → ${target.kind}` };
+  }
+
+  /** „Auf diese Seite holen“: bevorzugt von einer Einzelbildseite (die dann wegfällt). */
+  function pullStep(b: Book, n: number): { book: Book; what: string } | null {
+    const targets = b.pages.filter((p) => p.entryId && (p.layoutId === 'auto-photos' || p.layoutId === 'auto-day'));
+    for (const single of [true, false]) {
+      for (let k = 0; k < targets.length; k++) {
+        const target = targets[(n * 5 + k) % targets.length]!;
+        const sources = b.pages.filter(
+          (p) => p !== target && p.entryId === target.entryId && p.layoutId === 'auto-photos',
+        );
+        for (const source of sources) {
+          const slots = pageImageSlots(source);
+          if (single !== (slots.length === 1)) continue;
+          for (const [, media] of slots) {
+            if (!pullImageCheck(b, trip, target.id, media).ok) continue;
+            return { book: pullImageToPage(b, trip, target.id, media), what: `holen ${source.id} → ${target.id}` };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  it('setzt jede Seite für ihre endgültige Seite, randgenau und ohne verlorene Bilder', () => {
+    const sideBefore = new Map(book.pages.map((p, i) => [p.id, pageSide(i)]));
+    let b = book;
+    const log: string[] = [];
+    for (let n = 0; n < 12; n++) {
+      const step = n % 2 === 0 ? fewerStep(b, n) : pullStep(b, n);
+      if (!step) continue;
+      valid(step.book);
+      b = step.book;
+      log.push(step.what);
+    }
+    expect(log.filter((l) => l.startsWith('weniger')).length, log.join('\n')).toBeGreaterThanOrEqual(5);
+    expect(log.filter((l) => l.startsWith('holen')).length, log.join('\n')).toBeGreaterThanOrEqual(5);
+    expect(log.some((l) => l.endsWith('→ new'))).toBe(true);
+
+    // Seiten haben die Seite gewechselt – auch Tagesauftakte mit Text.
+    const switched = b.pages.filter((p, i) => sideBefore.has(p.id) && sideBefore.get(p.id) !== pageSide(i));
+    expect(switched.some((p) => p.layoutId === 'auto-day')).toBe(true);
+    expect(switched.some((p) => p.layoutId === 'auto-photos')).toBe(true);
+
+    const H = pageSizeMm(quadrat).h;
+    b.pages.forEach((p, i) => {
+      const side = pageSide(i);
+      // Text und Kopf stehen im Satzspiegel der aktuellen Seite (Bundsteg innen).
+      if (p.layoutId === 'auto-day' || p.layoutId === 'auto-text') {
+        const box = contentBoxMm(quadrat, side);
+        for (const id of ['header', 'text']) {
+          if (p.frames?.[id]) expect(p.frames[id].x, `${p.id} ${id} (${side})`).toBeCloseTo(box.x, 1);
+        }
+      }
+      // Bilder liegen auf dem Bogen und enden entweder am Bogenrand oder mit sichtbarem Abstand
+      // davor – nie mit einem Haarstrich (≤ 0,5 mm) zwischen Bild und Beschnittkante.
+      for (const [id] of pageImageSlots(p)) {
+        const f = p.frames?.[id];
+        if (!f) continue;
+        for (const gap of [f.x, W - f.x - f.w, f.y, H - f.y - f.h]) {
+          expect(gap, `${p.id} ${id}`).toBeGreaterThanOrEqual(-0.01);
+          expect(gap > 0.01 && gap <= 0.5, `${p.id} ${id}: Spalt ${gap} mm`).toBe(false);
+        }
+      }
+    });
+    for (const e of trip.entries) expectComplete(b, e.id);
   });
 });
