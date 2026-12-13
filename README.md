@@ -4,7 +4,9 @@ Mobiler Fotobuch-Editor, der aus einem TraceVoyage-Data-Repo einen Buchvorschlag
 Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheidungen und Phasen:
 [`PLAN.md`](PLAN.md). Arbeitsregeln für Agents: [`CLAUDE.md`](CLAUDE.md).
 
-**Stand: Phase 0 (Gerüst).** Der Server liefert eine leere SPA und `GET /api/health` aus.
+**Stand: Phase 1 (Daten und Medien).** Der Server liest das Data-Repo, liefert Bildderivate mit
+Pixelmaßen und Fokuspunkt und speichert Buchprojekte. Die SPA listet Trips und zeigt Einträge mit
+Miniaturen.
 
 ## Aufbau
 
@@ -12,7 +14,7 @@ Handy anpassbar macht und druckfertige PDFs für epubli liefert. Plan, Entscheid
 packages/core     Typen, Format-Presets, Layout-Logik (reines TS, kein DOM)
 packages/render   React-Seitenkomponenten in echten mm (Editor und Druck)
 apps/web          Editor-SPA (React + Vite)
-apps/server       Fastify: SPA ausliefern, später Data-Repo, Medien, Bücher, Export
+apps/server       Fastify: SPA, Data-Repo, Medien, Bücher (später Export)
 fixtures          Generator für synthetische Data-Repos (Ausgabe nach fixtures/data, nicht im Git)
 books             Buchprojekte (Volume, nicht im Git)
 ```
@@ -46,6 +48,27 @@ Ohne gesetzte Variablen nutzt der Server `fixtures/data` als Data-Repo, `books/`
 | `pnpm build`     | SPA (`apps/web/dist`) und Server-Bundle (`apps/server/dist`) |
 | `pnpm start`     | gebauten Server starten                                      |
 | `pnpm fixtures`  | synthetisches Data-Repo erzeugen (`pnpm fixtures <ziel>`)    |
+
+Robustheitsprüfung gegen ein beliebiges Data-Repo (nur lesend, gibt nur Zahlen und Warnungsarten
+aus): `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives]`.
+
+## API (Phase 1)
+
+| Endpunkt                                            | Zweck                                                     |
+| --------------------------------------------------- | --------------------------------------------------------- |
+| `GET /api/health`                                   | Status, Data-Repo lesbar, `BOOKS_DIR` beschreibbar        |
+| `GET /api/trips`                                    | Trips (neueste zuerst) mit Zeitraum, Zahlen, Titelbild    |
+| `GET /api/trips/:tripId`                            | Trip mit Einträgen, Textblöcken, Medien, Route, Warnungen |
+| `GET /api/media/:tripId/:entryId/:name?w=&overlay=` | Bild eines Eintrags; ohne `w` das Original                |
+| `GET /api/media/:tripId/:name?w=&overlay=`          | Bild auf Trip-Ebene (Titelbild)                           |
+| `GET/POST /api/books`                               | Bücher listen / aus `{ tripId, formatId? … }` anlegen     |
+| `GET/PUT/DELETE /api/books/:id`                     | ganzes `book.json`; DELETE verschiebt nach `.trash/`      |
+| `GET/POST /api/books/:id/backups`                   | Sicherungen listen / anlegen (die letzten zehn)           |
+| `POST /api/books/:id/backups/:file/restore`         | Sicherung wiederherstellen                                |
+
+Derivate werden auf feste Breiten (160–2560 px) aufgerundet, als JPEG unter `CACHE_DIR/derivatives/`
+abgelegt und mit ETag ausgeliefert. `IMAGE_CONCURRENCY` (Standard 2) begrenzt gleichzeitige
+Bildjobs. Einzelheiten und Entscheidungen: PLAN.md, Abschnitt 12, „Notizen aus Phase 1“.
 
 ## Betrieb mit Docker Compose
 

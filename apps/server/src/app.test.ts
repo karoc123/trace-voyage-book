@@ -1,6 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { BookSchema, TripDetailSchema, TripSummarySchema } from '@tvb/core';
+import { generateFixture, type GenerateResult } from '@tvb/fixtures';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.ts';
 import type { Config } from './config.ts';
@@ -18,6 +21,7 @@ beforeAll(async () => {
     booksDir: tmp,
     cacheDir: tmp,
     webDistDir: tmp,
+    imageConcurrency: 2,
   };
 });
 
@@ -58,5 +62,148 @@ describe('server', () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.json()).toMatchObject({ dataDir: { readable: false } });
     await app.close();
+  });
+});
+
+describe('API gegen synthetisches Data-Repo', () => {
+  let root: string;
+  let fixture: GenerateResult;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+
+  beforeAll(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'tvb-api-'));
+    fixture = await generateFixture({ outDir: path.join(root, 'data') });
+    await mkdir(path.join(root, 'web'));
+    await writeFile(path.join(root, 'web', 'index.html'), '<!doctype html><title>SPA</title>');
+    app = await buildApp({
+      host: '127.0.0.1',
+      port: 0,
+      dataDir: path.join(root, 'data'),
+      booksDir: path.join(root, 'books'),
+      cacheDir: path.join(root, 'cache'),
+      webDistDir: path.join(root, 'web'),
+      imageConcurrency: 2,
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const withVideo = () => fixture.entries.find((e) => e.id.endsWith('grenzdorf-kalnik'))!.id;
+
+  it('listet Trips', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/trips' });
+    expect(res.statusCode).toBe(200);
+    const trips = TripSummarySchema.array().parse(res.json());
+    expect(trips).toHaveLength(1);
+    expect(trips[0]).toMatchObject({ id: fixture.tripId, entryCount: 12, draft: false, titleImage: 'cover.jpg' });
+  });
+
+  it('liefert Trip-Details mit Maßen und Fokuspunkt, ohne Entwürfe und Videos', async () => {
+    const res = await app.inject({ method: 'GET', url: `/api/trips/${encodeURIComponent(fixture.tripId)}` });
+    expect(res.statusCode).toBe(200);
+    const trip = TripDetailSchema.parse(res.json());
+    expect(trip.entries).toHaveLength(fixture.entries.filter((e) => !e.draft).length);
+    const draft = fixture.entries.find((e) => e.draft)!;
+    expect(trip.entries.some((e) => e.id === draft.id)).toBe(false);
+    const media = trip.entries.flatMap((e) => e.media);
+    expect(media).toHaveLength(fixture.entries.filter((e) => !e.draft).reduce((n, e) => n + e.images, 0));
+    expect(media.every((m) => m.width > 0 && m.height > 0 && m.focal.x >= 0 && m.focal.x <= 1)).toBe(true);
+    expect(media.some((m) => m.name.endsWith('.mp4'))).toBe(false);
+    expect(trip.entries.find((e) => e.id === withVideo())?.media).toHaveLength(3);
+    expect(trip.titleImage?.width).toBeGreaterThan(0);
+    expect(trip.route?.type).toBe('FeatureCollection');
+  });
+
+  it('antwortet 404 für unbekannte Trips', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/trips/gibt-es-nicht' })).statusCode).toBe(404);
+  });
+
+  it('liefert Derivate, Originale und 304 bei gleichem ETag', async () => {
+    const res = await app.inject({ method: 'GET', url: `/api/trips/${encodeURIComponent(fixture.tripId)}` });
+    const trip = TripDetailSchema.parse(res.json());
+    const entry = trip.entries.find((e) => e.media.length > 0)!;
+    const base = `/api/media/${encodeURIComponent(trip.id)}/${encodeURIComponent(entry.id)}/${encodeURIComponent(entry.media[0]!.name)}`;
+
+    const small = await app.inject({ method: 'GET', url: `${base}?w=300` });
+    expect(small.statusCode).toBe(200);
+    expect(small.headers['content-type']).toBe('image/jpeg');
+    expect((await sharp(small.rawPayload).metadata()).width).toBe(320);
+
+    const again = await app.inject({
+      method: 'GET',
+      url: `${base}?w=300`,
+      headers: { 'if-none-match': String(small.headers.etag) },
+    });
+    expect(again.statusCode).toBe(304);
+
+    const original = await app.inject({ method: 'GET', url: base });
+    expect(original.statusCode).toBe(200);
+    expect((await sharp(original.rawPayload).metadata()).width).toBe(entry.media[0]!.width);
+
+    const cover = await app.inject({ method: 'GET', url: `/api/media/${encodeURIComponent(trip.id)}/cover.jpg?w=640` });
+    expect(cover.statusCode).toBe(200);
+  });
+
+  it('verweigert Videos, ungültige Parameter und Pfad-Ausbrüche', async () => {
+    const t = encodeURIComponent(fixture.tripId);
+    const e = encodeURIComponent(withVideo());
+    expect((await app.inject({ method: 'GET', url: `/api/media/${t}/${e}/clip-2.mp4` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/media/${t}/${e}/x.jpg?w=abc` })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `/api/media/${t}/..%2F..%2Fdescription.md` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/media/${t}/%2E%2E/description.md` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/media/..%2F..%2Fetc/passwd.jpg` })).statusCode).toBe(404);
+  });
+
+  it('legt Bücher an, speichert, sichert, stellt wieder her und löscht', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: fixture.tripId } });
+    expect(created.statusCode).toBe(201);
+    const book = BookSchema.parse(created.json());
+    expect(Object.keys(book.entries)).toHaveLength(12);
+
+    expect((await app.inject({ method: 'GET', url: '/api/books' })).json()).toHaveLength(1);
+
+    const backup = await app.inject({ method: 'POST', url: `/api/books/${book.id}/backups` });
+    expect(backup.statusCode).toBe(201);
+    const { file } = backup.json() as { file: string };
+
+    const saved = await app.inject({ method: 'PUT', url: `/api/books/${book.id}`, payload: { ...book, title: 'Neu' } });
+    expect(saved.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}` })).json()).toMatchObject({ title: 'Neu' });
+
+    const bad = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      payload: { ...book, schemaVersion: 99 },
+    });
+    expect(bad.statusCode).toBe(400);
+    const wrongId = await app.inject({
+      method: 'PUT',
+      url: `/api/books/${book.id}`,
+      payload: { ...book, id: 'anderes1' },
+    });
+    expect(wrongId.statusCode).toBe(400);
+
+    const restored = await app.inject({ method: 'POST', url: `/api/books/${book.id}/backups/${file}/restore` });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ title: book.title });
+    expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}/backups` })).json()).toHaveLength(2);
+
+    expect((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}` })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/books/${book.id}` })).statusCode).toBe(404);
+  });
+
+  it('lehnt Bücher für unbekannte Trips und ungültige Formate ab', async () => {
+    expect((await app.inject({ method: 'POST', url: '/api/books', payload: { tripId: 'fehlt' } })).statusCode).toBe(
+      404,
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/books',
+      payload: { tripId: fixture.tripId, formatId: 'a4' },
+    });
+    expect(res.statusCode).toBe(400);
   });
 });

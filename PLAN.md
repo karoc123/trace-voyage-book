@@ -600,3 +600,37 @@ Phase 7 kommt zuletzt. Jede Phase endet mit mindestens einem Commit auf `main`.
   zur Image-Version passen (`ARG PLAYWRIGHT_VERSION` im `Dockerfile`).
 - Der arm64-Build wurde lokal nicht geprüft (kein QEMU auf dem Entwicklungsrechner); die CI baut das
   Image für amd64 und arm64.
+
+### Notizen aus Phase 1
+
+- **Data-Repo-Vertrag erweitert (nur lesend, optional):** `title_image` im Trip-Frontmatter benennt
+  das Titelbild (sonst `title.*`, dann `cover.*`); eine optionale Trip-`meta.json` liefert Start-/
+  Enddatum und Distanzen (`distance_km`, `distance_by_day_km`, `distance_by_transport_km`). Titel
+  eines Eintrags: `title` → erste `#`-Überschrift → `point_name` → Ordnername. `end_date` gleich oder
+  vor `date` wird verworfen. `media.json` darf auch eine Liste oder `items` enthalten.
+- **Medien:** Dateien in `media/`, die `media.json` nicht nennt, werden hinten alphabetisch angehängt
+  (Warnung `media-unlisted`); Videos werden still übersprungen, andere Typen mit Warnung. Warnungen
+  liefert `GET /api/trips/:tripId` im Feld `warnings` (Code und Pfad).
+- **Zusätzlicher Medien-Endpunkt** `GET /api/media/:tripId/:name` für Bilder auf Trip-Ebene
+  (Titelbild). Entwurfs-Trips (`draft = true` in `description.md`) werden gelistet, aber markiert.
+- **Derivate:** feste Breitenstufen 160/320/640/1280/1920/2560 px (angefragte Breite wird
+  aufgerundet), immer JPEG q82 ohne Alphakanal. Ist die Stufe nicht kleiner als das Original und
+  kein Overlay gefragt, wird das Original geliefert. `overlay=bottom-dark` rechnet einen
+  Verlauf deckend ins Bild ein (keine Transparenz im Druck). Veraltete Derivate werden nicht
+  aufgeräumt (Cache kann gelöscht werden).
+- **Fokuspunkt:** Die von `sharp` gemeldeten `attentionX/Y` hängen vom Shrink-on-Load ab und waren
+  unzuverlässig. Stattdessen: Bild auf ≤ 256 px verkleinern, dann je ein 4 px schmaler Attention-
+  Zuschnitt in x und y; die Lage des Ausschnitts ergibt den Fokuspunkt (0–1).
+- **Cache:** Maße und Fokuspunkt je Trip in `CACHE_DIR/meta/<tripId>.json` (Schlüssel: Pfad, Größe,
+  mtime), Derivate unter `CACHE_DIR/derivatives/`. `IMAGE_CONCURRENCY` (Standard 2) begrenzt die
+  gleichzeitigen sharp-Jobs; gleiche Anfragen laufen nur einmal.
+- **`dataHash`** umfasst Metadaten, Texte und Medienlisten, nicht den Bildinhalt.
+- **Bücher:** `POST /api/books` legt ein Buch mit leeren `pages` an (Auto-Layout folgt in Phase 3).
+  `formatId` ist vorerst eine Aufzählung der zwei Preset-IDs, das Papier ein Platzhalter-Standard;
+  die Presets selbst kommen in Phase 2. `DELETE` verschiebt nach `books/.trash/`. Zusätzlich
+  `GET/POST /api/books/:id/backups` und `POST /api/books/:id/backups/:file/restore` (letzte zehn).
+  `book.json` trägt `schemaVersion: 1`; Migrationen laufen beim Lesen.
+- **Robustheitslauf** gegen ein echtes Data-Repo (lesend, nur Zahlen): 17 Trips, 329 Einträge,
+  2103 Bilder, 1 Warnung (`media-unsupported`), keine Lesefehler; kalt ca. 37 s Analyse und 20 s für
+  320-px-Derivate auf einem x86-Rechner mit Parallelität 2, warm 0,2 s. Auf dem Pi 5 nicht gemessen.
+  Werkzeug: `pnpm --filter @tvb/server scan-data <DATA_DIR> [CACHE_DIR] [--derivatives]`.

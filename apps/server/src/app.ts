@@ -3,7 +3,13 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { APP_NAME } from '@tvb/core';
+import { BookStore } from './books/store.ts';
 import type { Config } from './config.ts';
+import { DataRepoReader } from './data/reader.ts';
+import { ImageService } from './media/images.ts';
+import { registerBookRoutes } from './routes/books.ts';
+import { registerMediaRoutes } from './routes/media.ts';
+import { registerTripRoutes } from './routes/trips.ts';
 
 export type HealthResponse = {
   status: 'ok';
@@ -30,6 +36,19 @@ export async function buildApp(config: Config, opts: { logger?: boolean } = {}):
     dataDir: { readable: await canAccess(config.dataDir, constants.R_OK) },
     booksDir: { writable: await canAccess(config.booksDir, constants.W_OK) },
   }));
+
+  const reader = new DataRepoReader(config.dataDir);
+  const images = new ImageService({
+    tripsDir: reader.tripsDir,
+    cacheDir: config.cacheDir,
+    concurrency: config.imageConcurrency,
+    onError: (err, file) => app.log.warn({ err, file }, 'Bild nicht lesbar'),
+  });
+  const store = new BookStore(config.booksDir);
+  registerTripRoutes(app, { reader, images });
+  registerMediaRoutes(app, { images });
+  registerBookRoutes(app, { store, reader });
+  app.addHook('onClose', async () => images.flushAll());
 
   const hasWebDist = await canAccess(path.join(config.webDistDir, 'index.html'), constants.R_OK);
   if (hasWebDist) {

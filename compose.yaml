@@ -7,6 +7,8 @@ services:
       DATA_DIR: /data
       BOOKS_DIR: /books
       CACHE_DIR: /cache
+      # Gleichzeitige Bildjobs (sharp); 2 schont den Pi 5.
+      IMAGE_CONCURRENCY: ${IMAGE_CONCURRENCY:-2}
     volumes:
       - ${TRACEVOYAGE_DATA:?Pfad zum Data-Repo}:/data:ro
       - ./books:/books
